@@ -25,6 +25,10 @@ browser ──HTTPS──► caddy ──/api/*──► api (Express) ──►
 
 ## Quick start (Docker)
 
+For a full server deployment, follow **[DEPLOYMENT.md](DEPLOYMENT.md)**. It goes
+step by step from an empty server to a running site with HTTPS, the first
+admin account and backups.
+
 Requires Docker with the compose plugin.
 
 ```bash
