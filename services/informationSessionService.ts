@@ -178,7 +178,7 @@ export type PublicForm =
   | {
       status: "open";
       session: { name: string; venue: string | null; date: string | null; province: string | null; expires_at: string | null; default_exam_center_id: string | null };
-      centers: { id: string; name: string; province: string | null }[];
+      centers: { id: string; name: string; province_id: string | null; province: string | null }[];
       provinces: { id: string; name_en: string; name_kh: string | null }[];
     };
 

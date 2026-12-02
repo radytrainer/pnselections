@@ -56,6 +56,19 @@ function Label({ htmlFor, en, km, required }: { htmlFor: string; en: string; km:
   );
 }
 
+type Center = Extract<PublicForm, { status: "open" }>["centers"][number];
+
+/**
+ * Exam centers to offer for the chosen province. No province picked → all
+ * centers. A province with no center of its own → all centers too, so the
+ * student is never left with an empty (required) list.
+ */
+function centersForProvince(centers: Center[], provinceId: string): { list: Center[]; inProvince: boolean } {
+  if (!provinceId) return { list: centers, inProvince: false };
+  const matched = centers.filter((c) => c.province_id === provinceId);
+  return matched.length > 0 ? { list: matched, inProvince: true } : { list: centers, inProvince: false };
+}
+
 const selectClass =
   "h-10 w-full rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm";
 
@@ -105,6 +118,20 @@ export default function RegisterPage() {
 
   const set = (k: keyof PublicRegistration) => (e: { target: { value: string } }) => {
     setValues((v) => ({ ...v, [k]: e.target.value }));
+    setError(null);
+  };
+
+  // Changing province narrows the exam centers; drop a center that's no longer
+  // offered, and pick the province's center when it has just one.
+  const setProvince = (e: { target: { value: string } }) => {
+    const provinceId = e.target.value;
+    setValues((v) => {
+      if (form?.status !== "open") return { ...v, provinceId };
+      const { list, inProvince } = centersForProvince(form.centers, provinceId);
+      let examCenterId = list.some((c) => c.id === v.examCenterId) ? v.examCenterId : "";
+      if (inProvince && list.length === 1) examCenterId = list[0].id;
+      return { ...v, provinceId, examCenterId };
+    });
     setError(null);
   };
 
@@ -159,6 +186,7 @@ export default function RegisterPage() {
   const phone = values.phone.trim() ? khmerMobile(values.phone) : null;
   // Only complain once enough digits are typed.
   const phoneBad = !phone && values.phone.replace(/\D/g, "").length >= 9;
+  const centerChoice = centersForProvince(form.centers, values.provinceId);
   if (done) {
     return (
       <Shell>
@@ -314,7 +342,7 @@ export default function RegisterPage() {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="r-province" km="ខេត្ត/ក្រុង" en="Province" />
-            <select id="r-province" className={selectClass} value={values.provinceId} onChange={set("provinceId")}>
+            <select id="r-province" className={selectClass} value={values.provinceId} onChange={setProvince}>
               <option value="">—</option>
               {form.provinces.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -359,13 +387,17 @@ export default function RegisterPage() {
               <Label htmlFor="r-center" km="មណ្ឌលប្រឡង" en="Exam center" required />
               <select id="r-center" className={selectClass} value={values.examCenterId} onChange={set("examCenterId")}>
                 <option value="">— Choose · ជ្រើសរើស —</option>
-                {form.centers.map((c) => (
+                {centerChoice.list.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.province ? `${c.name} (${c.province})` : c.name}
                   </option>
                 ))}
               </select>
-              <p className="text-xs text-muted-foreground">Where you will sit the written exam.</p>
+              <p className="text-xs text-muted-foreground">
+                {values.provinceId && !centerChoice.inProvince
+                  ? "There is no exam center in your province — choose the nearest one. · សូមជ្រើសរើសមណ្ឌលប្រឡងដែលនៅជិតបំផុត។"
+                  : "Where you will sit the written exam."}
+              </p>
             </div>
           )}
           {/* Honeypot — hidden from people, bots fill it. */}
