@@ -155,10 +155,29 @@ function FieldInput({ f, value, set, invalid, invalidText }: { f: Field; value: 
     );
   }
   const str = typeof value === "string" ? value : "";
+  // An older free-text answer that isn't one of the options stays visible until changed.
+  const legacy = f.type === "select" && str && !f.options?.some((o) => o.value === str);
   return (
     <div className="space-y-1.5">
       <FieldLabel f={f} htmlFor={id} />
-      {f.type === "textarea" ? (
+      {f.type === "select" ? (
+        <select
+          id={id}
+          value={str}
+          onChange={(e) => set(e.target.value)}
+          aria-invalid={invalid || undefined}
+          className="h-10 w-full rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm"
+          style={KM}
+        >
+          <option value="">— ជ្រើសរើស · Choose —</option>
+          {legacy && <option value={str}>{str}</option>}
+          {f.options!.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.km} · {o.en}
+            </option>
+          ))}
+        </select>
+      ) : f.type === "textarea" ? (
         <Textarea id={id} value={str} onChange={(e) => set(e.target.value)} maxLength={f.max} rows={3} placeholder={f.placeholder} aria-invalid={invalid || undefined} />
       ) : (
         <Input

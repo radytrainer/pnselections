@@ -8,7 +8,7 @@
 
 export type Option = { value: string; km: string; en: string };
 
-export type FieldType = "text" | "textarea" | "date" | "tel" | "number" | "url" | "radio" | "checks";
+export type FieldType = "text" | "textarea" | "date" | "tel" | "number" | "url" | "radio" | "checks" | "select";
 
 export type Field = {
   key: string;
@@ -258,11 +258,21 @@ const RAW_SECTIONS: Section[] = [
     en: "Part 4: Education",
     fields: [
       { key: "high_school", type: "text", km: "ជាសិស្សនៃវិទ្យាល័យ", en: "High school", required: true, max: 200 },
-      { key: "grade", type: "text", km: "ថ្នាក់ទី", en: "Grade", half: true, max: 20, placeholder: "12" },
-      { key: "school_year", type: "text", km: "ឆ្នាំសិក្សា", en: "School year", half: true, max: 20, placeholder: "2026-2027" },
-      { key: "school_track", type: "text", km: "ផ្នែក", en: "Track", half: true, max: 60, placeholder: "វិទ្យាសាស្ត្រ / សង្គម" },
-      { key: "semester1_result", type: "text", km: "លទ្ធផលសិក្សាឆមាសទី១", en: "Semester 1 result", half: true, max: 60 },
-      { key: "favorite_subjects", type: "text", km: "មុខវិជ្ជាដែលចូលចិត្ត", en: "Favorite subjects", max: 200 },
+      { key: "grade", type: "text", km: "ថ្នាក់ទី", en: "Grade", optional: true, half: true, max: 20, placeholder: "12" },
+      { key: "school_year", type: "text", km: "ឆ្នាំសិក្សា", en: "School year", optional: true, half: true, max: 20, placeholder: "2026-2027" },
+      {
+        key: "school_track",
+        type: "select",
+        km: "ផ្នែក",
+        en: "Track",
+        half: true,
+        options: [
+          { value: "science", km: "វិទ្យាសាស្ត្រ", en: "Science" },
+          { value: "social_science", km: "វិទ្យាសាស្ត្រសង្គម", en: "Social science" },
+        ],
+      },
+      { key: "semester1_result", type: "text", km: "លទ្ធផលសិក្សាឆមាសទី១", en: "Semester 1 result", optional: true, half: true, max: 60 },
+      { key: "favorite_subjects", type: "text", km: "មុខវិជ្ជាដែលចូលចិត្ត", en: "Favorite subjects", optional: true, max: 200 },
     ],
   },
   {
