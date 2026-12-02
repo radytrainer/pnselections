@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import type { WorkSheet } from "xlsx";
 import { toast } from "sonner";
 import { AlertTriangle, Award, BarChart3, Clock, Download, Undo2 } from "lucide-react";
 import { listFinalists, type StudentListItem } from "@/services/studentService";
@@ -21,51 +20,18 @@ import { useCycleFilter } from "@/hooks/useCycleFilter";
 import { MAX_ELIGIBLE_AGE, MIN_ELIGIBLE_AGE, POOR_LEVELS, POOR_LEVEL_BADGE_CLASSES } from "@/lib/constants";
 import {
   getAge,
-  getLatestVisit,
   getMajor,
   isAgeOutOfRange,
 } from "@/features/social-form/derived";
 import { cn } from "@/lib/utils";
 
-const EXPORT_HEADER = ["Code", "Name", "Gender", "Age", "Province", "School", "NGO", "Poor Level", "Poverty Certificate"];
-const EXPORT_COLUMN_WIDTHS = [
-  { wch: 12 },
-  { wch: 24 },
-  { wch: 10 },
-  { wch: 8 },
-  { wch: 18 },
-  { wch: 24 },
-  { wch: 24 },
-  { wch: 12 },
-  { wch: 20 },
-];
-
-// Loaded on demand: xlsx is large and only needed when importing/exporting.
-const loadXlsx = () => import("xlsx");
-
-function buildExportSheet(XLSX: typeof import("xlsx"), data: StudentListItem[]): WorkSheet {
-  const rows = data.map((student) => [
-    student.student_code,
-    `${student.first_name} ${student.last_name}`,
-    student.gender,
-    getAge(student) ?? "",
-    student.provinces?.name_en ?? "",
-    student.school_partners?.school_name ?? "",
-    student.ngo_partners?.organization_name ?? "",
-    student.committee_decisions?.poor_level ?? "",
-    getLatestVisit(student)?.poverty_certificate ?? "",
-  ]);
-  const sheet = XLSX.utils.aoa_to_sheet([EXPORT_HEADER, ...rows]);
-  sheet["!cols"] = EXPORT_COLUMN_WIDTHS;
-  return sheet;
-}
-
-async function exportFinalistsToExcel(selected: StudentListItem[], waitlisted: StudentListItem[]) {
-  const XLSX = await loadXlsx();
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, buildExportSheet(XLSX, selected), "Main List");
-  XLSX.utils.book_append_sheet(workbook, buildExportSheet(XLSX, waitlisted), "Waiting List");
-  XLSX.writeFile(workbook, `finalists-${new Date().toISOString().slice(0, 10)}.xlsx`);
+async function exportFinalistsToExcel(selected: StudentListItem[], waitlisted: StudentListItem[], cycleLabel: string) {
+  try {
+    const { downloadFinalistWorkbook } = await import("@/features/finalist-report/excel");
+    await downloadFinalistWorkbook(selected, waitlisted, "selected", { cycleLabel });
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : "Couldn't create the Excel file");
+  }
 }
 
 const MOVE_TARGET_META: Record<"selected" | "waitlisted", { label: string; icon: typeof Award; verb: string }> = {
@@ -311,6 +277,7 @@ function ListSearch({
 export default function FinalistPage() {
   const { cycles, cycleId, setCycleId, loading: cyclesLoading } = useCycleFilter();
   const fetchSeq = useRef(0);
+  const cycleLabel = cycleId ? (cycles.find((c) => c.id === cycleId)?.name ?? "Selection cycle") : "All selection cycles";
   const [selected, setSelected] = useState<StudentListItem[]>([]);
   const [waitlisted, setWaitlisted] = useState<StudentListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -363,7 +330,7 @@ export default function FinalistPage() {
             variant="outline"
             size="sm"
             disabled={loading}
-            onClick={() => exportFinalistsToExcel(selected, waitlisted)}
+            onClick={() => exportFinalistsToExcel(selected, waitlisted, cycleLabel)}
           >
             <Download className="size-4" />
             Export to Excel
@@ -400,7 +367,7 @@ export default function FinalistPage() {
             />
           </TabsContent>
           <TabsContent value="report" className="mt-4">
-            <FinalistReportView selected={selected} waitlisted={waitlisted} />
+            <FinalistReportView selected={selected} waitlisted={waitlisted} cycleId={cycleId} cycleLabel={cycleLabel} />
           </TabsContent>
           <TabsContent value="waiting" className="mt-4 space-y-4">
             <ListSearch value={search} onChange={setSearch} shown={shownWaitlisted.length} total={waitlisted.length} />

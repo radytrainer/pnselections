@@ -8,7 +8,10 @@ import {
   CalendarDays,
   Clock,
   FileCheck,
+  FileSpreadsheet,
+  FileText,
   GraduationCap,
+  Loader2,
   UserRound,
   Users,
   type LucideIcon,
@@ -17,27 +20,10 @@ import type { StudentListItem } from "@/services/studentService";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MAX_ELIGIBLE_AGE, MIN_ELIGIBLE_AGE, POOR_LEVELS } from "@/lib/constants";
-import { getAge, getLatestVisit, getPovertyCertificateStatus, isAgeOutOfRange } from "@/features/social-form/derived";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { GENDERS, analyse, fmt, listFor, pct, pctText, topRows, type BarRow, type FinalistView as View } from "@/features/finalist-report/model";
 import { cn } from "@/lib/utils";
-
-// ---------------------------------------------------------------------------
-// Colours. Gender is the only identity colour on this page; the palette was
-// checked with the dataviz validator (CVD-safe, >= 3:1 contrast on white).
-// Every other breakdown is a magnitude, drawn in the single primary hue.
-// ---------------------------------------------------------------------------
-const GENDERS = [
-  { key: "female", label: "Female", color: "#db2777" },
-  { key: "male", label: "Male", color: "#2563eb" },
-  { key: "lgbtqia+", label: "LGBTQIA+", color: "#d97706" },
-] as const;
-
-const nf = new Intl.NumberFormat("en-US");
-const fmt = (n: number) => nf.format(n);
-const pct = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 100) : 0);
-/** Percentage text; a non-zero share that rounds to 0 reads "<1%" rather than a misleading "0%". */
-const pctText = (part: number, total: number) => (part > 0 && pct(part, total) === 0 ? "<1%" : `${pct(part, total)}%`);
-
-type View = "selected" | "waitlisted" | "all";
 
 // ---------------------------------------------------------------------------
 // Building blocks
@@ -94,8 +80,6 @@ function ReportCard({
   );
 }
 
-type BarRow = { label: string; value: number; note?: string; muted?: boolean };
-
 /**
  * Horizontal bars for one breakdown: label, bar (length = share of the
  * largest row), count and % of the total written beside it.
@@ -134,91 +118,38 @@ function BarList({ rows, total, emptyText = "No data yet" }: { rows: BarRow[]; t
   );
 }
 
-/** Keeps the biggest rows and folds the rest into "Others" so the list stays readable. */
-function topRows(counts: Map<string, number>, limit: number): BarRow[] {
-  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const rows: BarRow[] = sorted.slice(0, limit).map(([label, value]) => ({ label, value }));
-  const rest = sorted.slice(limit);
-  if (rest.length > 0) {
-    rows.push({
-      label: `Others (${rest.length})`,
-      value: rest.reduce((sum, [, v]) => sum + v, 0),
-      muted: true,
-    });
-  }
-  return rows;
-}
-
-// ---------------------------------------------------------------------------
-// Numbers
-// ---------------------------------------------------------------------------
-function analyse(data: StudentListItem[]) {
-  const total = data.length;
-  const gender: Record<string, number> = { female: 0, male: 0, "lgbtqia+": 0 };
-  const genderNgo = {
-    ngo: { female: 0, male: 0, "lgbtqia+": 0 } as Record<string, number>,
-    none: { female: 0, male: 0, "lgbtqia+": 0 } as Record<string, number>,
-  };
-  const poor: Record<string, number> = Object.fromEntries(POOR_LEVELS.map((l) => [l, 0]));
-  let poorNotSet = 0;
-  const major = { science: 0, social_science: 0, none: 0 };
-  const cert = { yes: 0, no: 0, none: 0 };
-  const ngos = new Map<string, number>();
-  let noNgo = 0;
-  const provinces = new Map<string, number>();
-  const ages = { under: 0, a: 0, b: 0, c: 0, over: 0, unknown: 0 };
-
-  for (const s of data) {
-    gender[s.gender] = (gender[s.gender] ?? 0) + 1;
-    const ngoName = s.ngo_partners?.organization_name;
-    const bucket = ngoName ? genderNgo.ngo : genderNgo.none;
-    bucket[s.gender] = (bucket[s.gender] ?? 0) + 1;
-    if (ngoName) ngos.set(ngoName, (ngos.get(ngoName) ?? 0) + 1);
-    else noNgo += 1;
-
-    const level = s.committee_decisions?.poor_level;
-    if (level && level in poor) poor[level] += 1;
-    else poorNotSet += 1;
-
-    const m = getLatestVisit(s)?.major;
-    if (m === "science") major.science += 1;
-    else if (m === "social_science") major.social_science += 1;
-    else major.none += 1;
-
-    cert[getPovertyCertificateStatus(s)] += 1;
-
-    const province = s.provinces?.name_en ?? "No province";
-    provinces.set(province, (provinces.get(province) ?? 0) + 1);
-
-    const age = getAge(s);
-    if (age == null) ages.unknown += 1;
-    else if (age < MIN_ELIGIBLE_AGE) ages.under += 1;
-    else if (age <= 19) ages.a += 1;
-    else if (age <= 22) ages.b += 1;
-    else if (age <= MAX_ELIGIBLE_AGE) ages.c += 1;
-    else ages.over += 1;
-  }
-
-  const outOfRange = data.filter((s) => isAgeOutOfRange(getAge(s))).length;
-  return { total, gender, genderNgo, poor, poorNotSet, major, cert, ngos, noNgo, provinces, ages, outOfRange };
-}
-
 // ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 export function FinalistReportView({
   selected,
   waitlisted,
+  cycleId,
+  cycleLabel,
 }: {
   selected: StudentListItem[];
   waitlisted: StudentListItem[];
+  /** Cycle the lists were loaded for ("" = all cycles); passed on to the PDF view. */
+  cycleId: string;
+  cycleLabel: string;
 }) {
   const [view, setView] = useState<View>("selected");
-  const data = useMemo(
-    () => (view === "selected" ? selected : view === "waitlisted" ? waitlisted : [...selected, ...waitlisted]),
-    [view, selected, waitlisted],
-  );
+  const [excelBusy, setExcelBusy] = useState(false);
+  const data = useMemo(() => listFor(view, selected, waitlisted), [view, selected, waitlisted]);
   const r = useMemo(() => analyse(data), [data]);
+
+  async function downloadExcel() {
+    setExcelBusy(true);
+    try {
+      const { downloadFinalistWorkbook } = await import("@/features/finalist-report/excel");
+      await downloadFinalistWorkbook(selected, waitlisted, view, { cycleLabel });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't create the Excel file");
+    } finally {
+      setExcelBusy(false);
+    }
+  }
+  const pdfHref = `/report/finalists?${new URLSearchParams({ cycle: cycleId, view, print: "1" })}`;
 
   const views: { id: View; label: string; short: string; icon: LucideIcon; count: number }[] = [
     { id: "selected", label: "Main List", short: "Main", icon: Award, count: selected.length },
@@ -255,9 +186,23 @@ export function FinalistReportView({
             </SelectContent>
           </Select>
         </div>
-        <p className="text-sm text-muted-foreground">
-          {fmt(r.total)} students
-        </p>
+        <div className="flex items-center gap-2">
+          <p className="mr-1 text-sm text-muted-foreground">{fmt(r.total)} students</p>
+          <Button variant="outline" size="sm" onClick={downloadExcel} disabled={excelBusy || r.total === 0}>
+            {excelBusy ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
+            Excel
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={r.total === 0}
+            onClick={() => window.open(pdfHref, "_blank", "noopener")}
+            title="Opens the printable report; choose “Save as PDF”"
+          >
+            <FileText />
+            PDF
+          </Button>
+        </div>
       </div>
 
       {r.total === 0 ? (
