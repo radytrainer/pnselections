@@ -1,28 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { Camera, CheckCircle2, FileText, Loader2, Lock, Paperclip, Pencil, TimerOff, Trash2, Upload } from "lucide-react";
-import { Logo } from "@/components/layout/Logo";
+import { CheckCircle2, Loader2, Lock, Pencil, TimerOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 import { compressImageFile } from "@/lib/storage";
-import {
-  cleanAnswers,
-  DECLARATION,
-  DOCUMENTS_TO_ATTACH,
-  invalidUrls,
-  isShown,
-  MAX_ATTACHMENTS,
-  MAX_FILE_BYTES,
-  MIN_ATTACHMENTS,
-  missingRequired,
-  SECTIONS,
-  type Answers,
-  type Field,
-} from "@/features/scholarship-application/form";
+import { cleanAnswers, MAX_ATTACHMENTS, MAX_FILE_BYTES, type Answers } from "@/features/scholarship-application/form";
+import { ApplicationForm, checkApplication, focusField, KM, Notice, REASONS, Shell } from "@/components/applications/ApplicationForm";
 import {
   getPublicApplication,
   publicApplicationFileUrl,
@@ -39,164 +23,6 @@ import {
  * Khmer + English labels, following the paper form ពាក្យស្នើរសុំអាហារូបករណ៍.
  */
 
-const KM = { fontFamily: "var(--font-battambang)" } as const;
-
-const REASONS: Record<string, string> = {
-  closed: "This form is closed. · ទម្រង់នេះត្រូវបានបិទ។",
-  expired: "This link has expired. · តំណនេះផុតកំណត់ហើយ។",
-  not_found: "This link doesn't exist. · រកមិនឃើញតំណនេះទេ។",
-  bad_data: "Some answers couldn't be saved. Please check the form. · សូមពិនិត្យទម្រង់ម្តងទៀត។",
-  bad_file: "Please choose a JPG, PNG or WebP image (or a PDF for documents). · សូមជ្រើសរើសរូបភាព JPG, PNG ឬ PDF។",
-  file_too_large: "That file is too big (max 5 MB). · ឯកសារធំពេក (អតិបរមា 5 MB)។",
-  too_many_files: `You can attach at most ${MAX_ATTACHMENTS} files. Remove one first. · អាចភ្ជាប់បានត្រឹម ${MAX_ATTACHMENTS} ឯកសារ។`,
-  too_many: "Too many tries from this device. Please wait a few minutes. · សូមរង់ចាំបន្តិច។",
-  photo_required: "Please upload your photo (4×6). · សូមបញ្ចូលរូបថត ៤×៦។",
-  declaration: "Please tick the declaration at the end of the form. · សូមធីកការធានានៅខាងចុង។",
-  attachment_required: "Please attach at least one document (map to your home, family book…). · សូមភ្ជាប់ឯកសារយ៉ាងហោចណាស់មួយ។",
-  bad_url: "The Google Maps link doesn't look right. Copy it from Google Maps → Share → Copy link. · តំណ Google Map មិនត្រឹមត្រូវ។",
-};
-
-function Shell({ children }: { children: ReactNode }) {
-  return (
-    <main className="min-h-dvh bg-muted/40 px-4 py-6 sm:py-10">
-      <div className="mx-auto w-full max-w-2xl space-y-4">
-        <div className="flex justify-center">
-          <Logo />
-        </div>
-        {children}
-        <p className="text-center text-xs text-muted-foreground">Passerelles Numériques Cambodia · Scholarship selection</p>
-      </div>
-    </main>
-  );
-}
-
-function Notice({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
-  return (
-    <div className="rounded-xl border bg-card p-6 text-center shadow-sm">
-      <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-muted">{icon}</div>
-      <h1 className="text-lg font-semibold">{title}</h1>
-      <p className="mt-1 text-sm text-muted-foreground" style={KM}>
-        {text}
-      </p>
-    </div>
-  );
-}
-
-function FieldLabel({ f, htmlFor, as = "label" }: { f: Pick<Field, "km" | "en" | "required">; htmlFor?: string; as?: "label" | "legend" }) {
-  const content = (
-    <>
-      <span style={KM}>{f.km}</span> <span className="text-muted-foreground">· {f.en}</span>
-      {f.required && <span className="ml-0.5 text-rose-600">*</span>}
-    </>
-  );
-  return as === "legend" ? (
-    <legend className="mb-1.5 text-sm font-medium">{content}</legend>
-  ) : (
-    <label htmlFor={htmlFor} className="block text-sm font-medium">
-      {content}
-    </label>
-  );
-}
-
-function Choice({ type, name, checked, onChange, km, en }: { type: "radio" | "checkbox"; name: string; checked: boolean; onChange: () => void; km: string; en: string }) {
-  return (
-    <label
-      className={cn(
-        "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-sm transition-colors",
-        checked ? "border-primary bg-primary/5 font-medium" : "hover:bg-muted",
-      )}
-    >
-      <input type={type} name={name} checked={checked} onChange={onChange} className="size-4 shrink-0 accent-primary" />
-      <span className="leading-tight">
-        <span style={KM}>{km}</span>
-        <span className="block text-xs font-normal text-muted-foreground">{en}</span>
-      </span>
-    </label>
-  );
-}
-
-function RequiredHint({ show, text = "Required · សូមបំពេញ" }: { show: boolean; text?: string }) {
-  return show ? (
-    <p className="text-xs text-rose-600" style={KM}>
-      {text}
-    </p>
-  ) : null;
-}
-
-function FieldInput({ f, value, set, invalid, invalidText }: { f: Field; value: Answers[string] | undefined; set: (v: Answers[string]) => void; invalid?: boolean; invalidText?: string }) {
-  const id = `f-${f.key}`;
-  if (f.type === "radio" || f.type === "checks") {
-    const list = Array.isArray(value) ? value : [];
-    const toggle = (v: string) => {
-      if (f.type === "radio") return set(v);
-      // "None" excludes the other choices (and the other way round).
-      if (v === "none") return set(list.includes("none") ? [] : ["none"]);
-      const next = list.includes(v) ? list.filter((x) => x !== v) : [...list.filter((x) => x !== "none"), v];
-      set(next);
-    };
-    return (
-      <fieldset className="space-y-1.5" id={id} tabIndex={-1} aria-invalid={invalid || undefined}>
-        <FieldLabel f={f} as="legend" />
-        <div className={cn("grid gap-2", (f.options?.length ?? 0) > 3 ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
-          {f.options!.map((o) => (
-            <Choice
-              key={o.value}
-              type={f.type === "radio" ? "radio" : "checkbox"}
-              name={f.key}
-              checked={f.type === "radio" ? value === o.value : list.includes(o.value)}
-              onChange={() => toggle(o.value)}
-              km={o.km}
-              en={o.en}
-            />
-          ))}
-        </div>
-        <RequiredHint show={!!invalid} text={invalidText} />
-      </fieldset>
-    );
-  }
-  const str = typeof value === "string" ? value : "";
-  // An older free-text answer that isn't one of the options stays visible until changed.
-  const legacy = f.type === "select" && str && !f.options?.some((o) => o.value === str);
-  return (
-    <div className="space-y-1.5">
-      <FieldLabel f={f} htmlFor={id} />
-      {f.type === "select" ? (
-        <select
-          id={id}
-          value={str}
-          onChange={(e) => set(e.target.value)}
-          aria-invalid={invalid || undefined}
-          className="h-10 w-full rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm"
-          style={KM}
-        >
-          <option value="">— ជ្រើសរើស · Choose —</option>
-          {legacy && <option value={str}>{str}</option>}
-          {f.options!.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.km} · {o.en}
-            </option>
-          ))}
-        </select>
-      ) : f.type === "textarea" ? (
-        <Textarea id={id} value={str} onChange={(e) => set(e.target.value)} maxLength={f.max} rows={3} placeholder={f.placeholder} aria-invalid={invalid || undefined} />
-      ) : (
-        <Input
-          id={id}
-          type={f.type === "tel" ? "tel" : f.type === "date" ? "date" : f.type === "url" ? "url" : "text"}
-          inputMode={f.type === "number" ? "numeric" : f.type === "tel" ? "tel" : f.type === "url" ? "url" : undefined}
-          aria-invalid={invalid || undefined}
-          value={str}
-          onChange={(e) => set(f.type === "number" ? e.target.value.replace(/[^\d]/g, "") : e.target.value)}
-          maxLength={f.type === "date" ? undefined : f.max}
-          placeholder={f.placeholder}
-          className="h-10"
-        />
-      )}
-      <RequiredHint show={!!invalid} text={invalidText} />
-    </div>
-  );
-}
-
 /** First answers: the saved ones, or what the school already knows about the student. */
 function initialAnswers(app: Extract<PublicApplication, { status: "open" }>): Answers {
   if (app.data && Object.keys(app.data).length > 0) return app.data;
@@ -211,15 +37,6 @@ function initialAnswers(app: Extract<PublicApplication, { status: "open" }>): An
 
 const draftKey = (token: string) => `apply-draft:${token}`;
 
-function ageFrom(dob: string): number | null {
-  const d = new Date(dob + "T00:00:00");
-  if (Number.isNaN(d.getTime())) return null;
-  const now = new Date();
-  let age = now.getFullYear() - d.getFullYear();
-  if (now.getMonth() < d.getMonth() || (now.getMonth() === d.getMonth() && now.getDate() < d.getDate())) age--;
-  return age >= 0 && age < 120 ? age : null;
-}
-
 export default function ApplyPage() {
   const { token } = useParams<{ token: string }>();
   const [app, setApp] = useState<PublicApplication | null>(null);
@@ -233,8 +50,6 @@ export default function ApplyPage() {
   /** After a Submit attempt, empty required fields are marked. */
   const [tried, setTried] = useState(false);
   const [photoVersion, setPhotoVersion] = useState(0);
-  const photoInput = useRef<HTMLInputElement>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     getPublicApplication(token)
@@ -253,7 +68,7 @@ export default function ApplyPage() {
       .catch((e) => setLoadError(e instanceof Error ? e.message : "Couldn't load the form"));
   }, [token]);
 
-  const set = (key: string) => (v: Answers[string]) => {
+  const set = (key: string, v: Answers[string]) => {
     setAnswers((a) => {
       const next = { ...a, [key]: v };
       try {
@@ -266,10 +81,6 @@ export default function ApplyPage() {
 
   const photo = files.find((f) => f.kind === "photo") ?? null;
   const attachments = files.filter((f) => f.kind === "file");
-  const age = typeof answers.dob === "string" && answers.dob ? ageFrom(answers.dob) : null;
-  const missing = useMemo(() => missingRequired(answers), [answers]);
-  const badUrls = useMemo(() => invalidUrls(answers), [answers]);
-  const missingKeys = useMemo(() => new Set(missing.map((f) => f.key)), [missing]);
 
   async function upload(kind: "photo" | "file", picked: FileList | null) {
     if (!picked || picked.length === 0) return;
@@ -298,8 +109,6 @@ export default function ApplyPage() {
       setError(e instanceof Error ? e.message : "Upload failed. Please try again.");
     } finally {
       setUploading(null);
-      if (photoInput.current) photoInput.current.value = "";
-      if (fileInput.current) fileInput.current.value = "";
     }
   }
 
@@ -317,24 +126,11 @@ export default function ApplyPage() {
     e.preventDefault();
     setError(null);
     setTried(true);
-    const focus = (key: string) => {
-      const el = document.getElementById(`f-${key}`);
-      el?.scrollIntoView({ block: "center" });
-      el?.focus({ preventScroll: true });
-    };
-    if (missing.length > 0) {
-      focus(missing[0].key);
-      return setError(
-        `${missing.length} question${missing.length === 1 ? " is" : "s are"} not answered yet (marked in red), starting with “${missing[0].en}”. · មានសំណួរ ${missing.length} មិនទាន់បំពេញ។`,
-      );
+    const problem = checkApplication(answers, !!photo, attachments.length);
+    if (problem) {
+      if (problem.focusKey) focusField(problem.focusKey);
+      return setError(problem.error);
     }
-    if (badUrls.length > 0) {
-      focus(badUrls[0].key);
-      return setError(REASONS.bad_url);
-    }
-    if (!photo) return setError(REASONS.photo_required);
-    if (attachments.length < MIN_ATTACHMENTS) return setError(REASONS.attachment_required);
-    if (answers[DECLARATION.key] !== true) return setError(REASONS.declaration);
     setSending(true);
     try {
       const r = await submitPublicApplication(token, cleanAnswers(answers));
@@ -393,175 +189,39 @@ export default function ApplyPage() {
 
   return (
     <Shell>
-      <form onSubmit={submit} noValidate className="space-y-4">
-        <div className="rounded-xl border bg-card p-5 shadow-sm">
-          <div className="flex flex-col-reverse items-center gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="text-center sm:text-left">
-              <h1 className="text-xl font-semibold" style={KM}>
-                ពាក្យស្នើរសុំអាហារូបករណ៍
-              </h1>
-              <p className="text-sm text-muted-foreground">Scholarship application form</p>
-              <p className="mt-1 text-sm">
-                <span style={KM}>ឆ្នាំសិក្សា</span> · Academic year {app.academic_year}
-              </p>
-              <p className="mt-2 text-sm font-medium">
-                {name} <span className="font-mono text-xs text-muted-foreground">{app.student.student_code}</span>
-              </p>
-            </div>
-            {/* Photo 4x6 */}
-            <div className="flex flex-col items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => photoInput.current?.click()}
-                disabled={uploading === "photo"}
-                className={cn(
-                  "relative flex h-36 w-24 items-center justify-center overflow-hidden rounded-md border-2 border-dashed bg-muted/40 text-muted-foreground transition-colors hover:border-primary hover:text-primary",
-                  photo && "border-solid",
-                )}
-                aria-label={photo ? "Change photo" : "Upload photo"}
-              >
-                {uploading === "photo" ? (
-                  <Loader2 className="size-5 animate-spin" />
-                ) : photo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={`${publicApplicationFileUrl(token, photo.id)}?v=${photoVersion}`} alt="Your photo" className="size-full object-cover" />
-                ) : (
-                  <span className="flex flex-col items-center gap-1 px-1 text-center text-xs">
-                    <Camera className="size-5" />
-                    <span style={KM}>រូបថត</span>4 × 6
-                  </span>
-                )}
-              </button>
-              <span className="text-xs text-muted-foreground">
-                {photo ? "Tap to change" : "Photo"} <span className="text-rose-600">*</span>
-              </span>
-              <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => upload("photo", e.target.files)} />
-            </div>
-          </div>
-          {app.submitted_at && (
+      <ApplicationForm
+        studentName={name}
+        studentCode={app.student.student_code}
+        academicYear={app.academic_year}
+        banner={
+          app.submitted_at && (
             <p className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
               <span style={KM}>អ្នកបានបញ្ជូនរួចហើយ។ អ្នកអាចកែប្រែ ហើយបញ្ជូនម្តងទៀតបាន។</span>
               <br />
               Sent on {new Date(app.submitted_at).toLocaleString()}. You can change your answers and send again.
             </p>
-          )}
-        </div>
-
-        {SECTIONS.map((section) => (
-          <section key={section.id} className="rounded-xl border bg-card shadow-sm">
-            <div className="border-b px-5 py-3">
-              <h2 className="font-semibold" style={KM}>
-                {section.km}
-              </h2>
-              <p className="text-xs text-muted-foreground">{section.en}</p>
-            </div>
-            <div className="grid gap-4 p-5 sm:grid-cols-2">
-              {section.note && (
-                <p className="text-sm font-medium sm:col-span-2">
-                  <span style={KM}>{section.note.km}</span> <span className="text-muted-foreground">· {section.note.en}</span>
-                </p>
-              )}
-              {section.fields
-                .filter((f) => isShown(f, answers))
-                .map((f) => (
-                  <div key={f.key} className={cn(!f.half && "sm:col-span-2")}>
-                    <FieldInput
-                      f={f}
-                      value={answers[f.key]}
-                      set={set(f.key)}
-                      invalid={tried && (missingKeys.has(f.key) || badUrls.some((b) => b.key === f.key))}
-                      invalidText={badUrls.some((b) => b.key === f.key) ? "Not a valid link · តំណមិនត្រឹមត្រូវ" : undefined}
-                    />
-                    {f.key === "dob" && age !== null && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        <span style={KM}>អាយុ</span> · Age {age}
-                      </p>
-                    )}
-                  </div>
-                ))}
-            </div>
-          </section>
-        ))}
-
-        {/* Part 6 — documents */}
-        <section className="rounded-xl border bg-card shadow-sm">
-          <div className="border-b px-5 py-3">
-            <h2 className="font-semibold" style={KM}>
-              ផ្នែក ៦៖ ឯកសារត្រូវភ្ជាប់ <span className="text-rose-600">*</span>
-            </h2>
-            <p className="text-xs text-muted-foreground">Part 6: Documents to attach — at least {MIN_ATTACHMENTS}, up to {MAX_ATTACHMENTS} files (photos or PDF, 5 MB each)</p>
-          </div>
-          <div className="space-y-3 p-5">
-            <ul className="space-y-1 text-sm">
-              {DOCUMENTS_TO_ATTACH.map((d) => (
-                <li key={d.value} className="flex gap-2">
-                  <Paperclip className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  <span>
-                    <span style={KM}>{d.km}</span> <span className="text-muted-foreground">· {d.en}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {attachments.length > 0 && (
-              <ul className="divide-y rounded-md border">
-                {attachments.map((f) => (
-                  <li key={f.id} className="flex items-center gap-3 px-3 py-2 text-sm">
-                    <FileText className="size-4 shrink-0 text-muted-foreground" />
-                    <a href={publicApplicationFileUrl(token, f.id)} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:underline">
-                      {f.name || "File"}
-                    </a>
-                    <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${f.name ?? "file"}`} onClick={() => remove(f.id)}>
-                      <Trash2 className="size-4" />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full"
-              disabled={uploading === "file" || attachments.length >= MAX_ATTACHMENTS}
-              onClick={() => fileInput.current?.click()}
-            >
-              {uploading === "file" ? <Loader2 className="animate-spin" /> : <Upload />}
-              {attachments.length >= MAX_ATTACHMENTS ? `${MAX_ATTACHMENTS} files attached (maximum)` : `Attach files · ភ្ជាប់ឯកសារ (${attachments.length}/${MAX_ATTACHMENTS})`}
-            </Button>
-            <RequiredHint show={tried && attachments.length < MIN_ATTACHMENTS} text="Attach at least one document · សូមភ្ជាប់ឯកសារយ៉ាងហោចណាស់មួយ" />
-            <input ref={fileInput} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden" onChange={(e) => upload("file", e.target.files)} />
-          </div>
-        </section>
-
-        <section className="space-y-4 rounded-xl border bg-card p-5 shadow-sm">
-          <label className="flex cursor-pointer gap-3 text-sm">
-            <input
-              type="checkbox"
-              checked={answers[DECLARATION.key] === true}
-              onChange={(e) => set(DECLARATION.key)(e.target.checked)}
-              className="mt-0.5 size-5 shrink-0 accent-primary"
-            />
-            <span>
-              <span style={KM}>{DECLARATION.km}</span>
-              <span className="mt-0.5 block text-muted-foreground">{DECLARATION.en}</span>
-            </span>
-          </label>
-          {error && (
-            <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200" style={KM}>
-              {error}
-            </p>
-          )}
-          <Button type="submit" className="h-11 w-full text-base" disabled={sending || uploading !== null}>
-            {sending && <Loader2 className="animate-spin" />}
-            <span style={KM}>បញ្ជូន</span> · Submit
-          </Button>
-          {app.expires_at && (
+          )
+        }
+        answers={answers}
+        onChange={set}
+        photo={photo}
+        photoSrc={photo ? `${publicApplicationFileUrl(token, photo.id)}?v=${photoVersion}` : null}
+        attachments={attachments.map((f) => ({ ...f, href: publicApplicationFileUrl(token, f.id) }))}
+        uploading={uploading}
+        onPick={upload}
+        onRemove={remove}
+        error={error}
+        tried={tried}
+        sending={sending}
+        onSubmit={submit}
+        footer={
+          app.expires_at && (
             <p className="text-center text-xs text-muted-foreground">
               This form closes {new Date(app.expires_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
             </p>
-          )}
-        </section>
-      </form>
+          )
+        }
+      />
     </Shell>
   );
 }
-

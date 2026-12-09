@@ -95,6 +95,8 @@ export type OutboxItem = {
   attempts: number;
   status: "pending" | "failed";
   error?: string;
+  /** Files to send as multipart/form-data instead of a JSON body (kept as Blobs in IndexedDB). */
+  files?: { field: string; blob: Blob; name: string }[];
 };
 
 function notifyOutbox() {

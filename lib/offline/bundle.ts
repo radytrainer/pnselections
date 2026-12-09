@@ -26,7 +26,7 @@ type Bundle = {
 };
 
 /** Pages Field Mode can open without internet (their HTML + JS is cached by public/sw.js). */
-export const OFFLINE_PAGES = ["/field", "/field/social-form", "/field/interview", "/students", "/offline"];
+export const OFFLINE_PAGES = ["/field", "/field/social-form", "/field/interview", "/field/application", "/students", "/offline"];
 
 /**
  * Downloads everything Field Mode needs and stores it under the exact URLs

@@ -1,4 +1,6 @@
-import { api } from "@/lib/api/client";
+import { api, buildUrl, isOffline, OfflineError, sendRequest } from "@/lib/api/client";
+import { enqueueUpload, forgetApplicationFile, LOCAL_FILE_PREFIX } from "@/lib/offline/queue";
+import { listOutbox } from "@/lib/offline/store";
 import type { Answers } from "@/features/scholarship-application/form";
 
 /** A student's scholarship application link + answers (migration 0068). */
@@ -42,6 +44,62 @@ export function updateStudentApplication(studentId: string, input: { linkOpen?: 
 
 export function newApplicationLink(studentId: string) {
   return api.post<{ token: string }>(`/api/v1/students/${studentId}/application/new-link`);
+}
+
+// ---------------------------------------------------------------------------
+// Staff filling the form for the student (Field Mode; works offline)
+// ---------------------------------------------------------------------------
+
+/** Saves and submits the answers. Offline it's queued and `queued: true` comes back. */
+export function saveApplicationAnswers(studentId: string, data: Answers) {
+  return api.put<StudentApplication | { ok: true; queued: true }>(`/api/v1/students/${studentId}/application/answers`, { data });
+}
+
+export type StaffUploadResult = { id: string; name: string; queued: boolean };
+
+/**
+ * Uploads the photo or a document now, or — without a connection — keeps the
+ * file on this device and uploads it with the next sync.
+ */
+export async function uploadApplicationFile(studentId: string, kind: "photo" | "file", file: File): Promise<StaffUploadResult> {
+  const queue = async (id: string) => {
+    const entry = await enqueueUpload(studentId, kind, file, (p) => buildUrl(p), id);
+    return { id: entry.id, name: file.name, queued: true };
+  };
+  const id = crypto.randomUUID();
+  if (isOffline()) return queue(id);
+  const formData = new FormData();
+  formData.append("file", file, file.name);
+  try {
+    const r = await sendRequest<{ id: string; name: string }>("POST", buildUrl(`/api/v1/students/${studentId}/application/files`, { kind }), {
+      formData,
+      headers: { "Idempotency-Key": id },
+    });
+    return { id: r.id, name: r.name ?? file.name, queued: false };
+  } catch (error) {
+    // Lost connection mid-upload: same id, so a copy the server did get isn't saved twice.
+    if (error instanceof TypeError || error instanceof OfflineError) return queue(id);
+    throw error;
+  }
+}
+
+/** Removes a photo/document: a not-yet-uploaded one is dropped; a saved one is deleted (queued offline). */
+export async function removeApplicationFile(studentId: string, fileId: string) {
+  if (!fileId.startsWith(LOCAL_FILE_PREFIX)) await api.delete(`/api/v1/students/${studentId}/application/files/${fileId}`);
+  await forgetApplicationFile(studentId, fileId, (p) => buildUrl(p));
+}
+
+/** Uploads for this student still waiting on this device (shown on the form until synced). */
+export async function pendingApplicationUploads(studentId: string) {
+  return (await listOutbox())
+    .filter((i) => i.studentId === studentId && i.files?.length && i.path.includes("/application/files"))
+    .map((i) => ({
+      id: LOCAL_FILE_PREFIX + i.id,
+      kind: (i.path.endsWith("kind=photo") ? "photo" : "file") as "photo" | "file",
+      name: i.files![0].name,
+      blob: i.files![0].blob,
+      failed: i.status === "failed" ? (i.error ?? "Rejected by the server") : null,
+    }));
 }
 
 // ---------------------------------------------------------------------------

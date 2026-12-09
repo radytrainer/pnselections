@@ -110,7 +110,122 @@ const RULES: Rule[] = [
       return updated ?? { id: studentId, ...body };
     },
   },
+  {
+    kind: "Application form",
+    method: "PUT",
+    pattern: /^\/api\/v1\/students\/([0-9a-f-]{36})\/application\/answers$/,
+    studentId: (m) => m[1],
+    apply: (studentId, body, url) =>
+      patchApplication(url, studentId, (a) => ({ ...a, data: body.data, submitted_at: new Date().toISOString() })),
+  },
+  {
+    kind: "Application file removed",
+    method: "DELETE",
+    pattern: /^\/api\/v1\/students\/([0-9a-f-]{36})\/application\/files\/([0-9a-f-]{36})$/,
+    studentId: (m) => m[1],
+    // The cached application is updated by forgetApplicationFile (the doc id is in the path, not the body).
+    apply: async () => ({ ok: true, queued: true }),
+  },
 ];
+
+// ---------------------------------------------------------------------------
+// Scholarship application (staff filling it in Field Mode)
+// ---------------------------------------------------------------------------
+type ApplicationFile = { id: string; doc_type: string; file_path: string; original_name: string | null; uploaded_at: string };
+type ApplicationLike = Json & { files: ApplicationFile[] };
+
+export const applicationPath = (studentId: string) => `/api/v1/students/${studentId}/application`;
+
+/** Updates the cached GET /students/:id/application (creating a stand-in if no link exists yet). */
+async function patchApplication(url: (p: string) => string, studentId: string, patch: (a: ApplicationLike) => ApplicationLike) {
+  const key = url(applicationPath(studentId));
+  const cached = (await getCachedResponse(key)) as ApplicationLike | null | undefined;
+  const now = new Date().toISOString();
+  const base: ApplicationLike = cached ?? {
+    id: `local-${studentId}`,
+    student_id: studentId,
+    token: "",
+    link_open: false,
+    expires_at: null,
+    data: {},
+    submitted_at: null,
+    created_at: now,
+    updated_at: now,
+    files: [],
+  };
+  const next = patch({ ...base, files: [...(base.files ?? [])] });
+  await cacheResponse(key, next);
+  return next;
+}
+
+/** Outbox ids of file uploads not sent yet start with this in the cached application. */
+export const LOCAL_FILE_PREFIX = "local-";
+
+/**
+ * Saves a photo/document upload in the outbox (the file itself is kept on the
+ * device) and shows it in the cached application right away. A new photo
+ * replaces a pending one; documents are each their own upload.
+ */
+export async function enqueueUpload(
+  studentId: string,
+  kind: "photo" | "file",
+  file: File,
+  url: (path: string) => string,
+  id: string = crypto.randomUUID(),
+) {
+  const student = (await getCachedResponse(url(studentPath(studentId)))) as StudentDetailLike | undefined;
+  const name = student ? `${student.first_name ?? ""} ${student.last_name ?? ""}`.trim() : "";
+  const target = kind === "photo" ? `upload-photo ${studentId}` : `upload-file ${id}`;
+  const replaced: string[] = [];
+  for (const item of await listOutbox()) {
+    if (item.target === target && item.status === "pending") {
+      await removeOutboxItem(item.id);
+      replaced.push(LOCAL_FILE_PREFIX + item.id);
+    }
+  }
+  const kindLabel = kind === "photo" ? "Application photo" : "Application document";
+  await putOutboxItem({
+    id,
+    method: "POST",
+    path: `${applicationPath(studentId)}/files?kind=${kind}`,
+    body: null,
+    files: [{ field: "file", blob: file, name: file.name }],
+    target,
+    label: name ? `${kindLabel} — ${name}` : kindLabel,
+    studentId,
+    createdAt: Date.now(),
+    attempts: 0,
+    status: "pending",
+  });
+  const entry: ApplicationFile = {
+    id: LOCAL_FILE_PREFIX + id,
+    doc_type: kind === "photo" ? "photo" : "other",
+    file_path: "",
+    original_name: file.name,
+    uploaded_at: new Date().toISOString(),
+  };
+  await patchApplication(url, studentId, (a) => ({
+    ...a,
+    files: [...a.files.filter((f) => !replaced.includes(f.id) && !(kind === "photo" && f.doc_type === "photo")), entry],
+  }));
+  return entry;
+}
+
+/** The Blob of an upload still waiting in the outbox (for previews). */
+export async function pendingUploadBlob(localId: string): Promise<Blob | null> {
+  const id = localId.startsWith(LOCAL_FILE_PREFIX) ? localId.slice(LOCAL_FILE_PREFIX.length) : localId;
+  const item = (await listOutbox()).find((i) => i.id === id);
+  return item?.files?.[0]?.blob ?? null;
+}
+
+/**
+ * Removes a file from the application: a pending upload is just dropped from
+ * the outbox; a file already on the server is deleted now, or queued offline.
+ */
+export async function forgetApplicationFile(studentId: string, fileId: string, url: (path: string) => string) {
+  if (fileId.startsWith(LOCAL_FILE_PREFIX)) await removeOutboxItem(fileId.slice(LOCAL_FILE_PREFIX.length));
+  await patchApplication(url, studentId, (a) => ({ ...a, files: a.files.filter((f) => f.id !== fileId) }));
+}
 
 function findRule(method: string, path: string, body: unknown) {
   for (const rule of RULES) {

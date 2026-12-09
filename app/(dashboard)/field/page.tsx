@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { AlertTriangle, CloudDownload, CloudOff, ClipboardList, FileSignature, Loader2, MessageSquare, Search, Wifi } from "lucide-react";
+import { AlertTriangle, CloudDownload, CloudOff, ClipboardList, FileSignature, Loader2, MessageSquare, PenLine, QrCode, Search, Wifi } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApplicationLinkDialog } from "@/components/applications/ApplicationLinkDialog";
 import { Badge } from "@/components/ui/badge";
@@ -152,7 +152,7 @@ export default function FieldModePage() {
       <div>
         <h1 className="text-2xl font-semibold">Field Mode</h1>
         <p className="text-sm text-muted-foreground">
-          Interviews, application QR codes and social forms without internet. The download holds only students with
+          Interviews, application forms (fill them in with the student, or show their QR code) and social forms without internet. The download holds only students with
           work left: not yet interviewed, or passed the interview with the application or social form still to do.
           Changes are saved on this device and sync automatically when you&apos;re back online.
         </p>
@@ -285,7 +285,7 @@ export default function FieldModePage() {
                     </div>
                     {stage === "application" && (
                       <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">
-                        {applicationOf(s) ? "Link sent — not submitted yet" : "No link yet (creating one needs internet)"}
+                        {applicationOf(s) ? "Link sent — not submitted yet" : "Not started — fill the form with the student, or give them a link"}
                       </p>
                     )}
                     {stage === "social" && !applicationOf(s)?.submitted_at && (
@@ -301,9 +301,14 @@ export default function FieldModePage() {
                       </Link>
                     )}
                     {stage === "application" && (
-                      <Button size="sm" onClick={() => setApplicationFor(s)} disabled={!applicationOf(s) && !online}>
-                        <FileSignature className="size-3.5" /> {applicationOf(s) ? "Show QR" : "Create link"}
-                      </Button>
+                      <>
+                        <Link href={`/field/application?studentId=${s.id}`} className={buttonVariants({ size: "sm" })}>
+                          <PenLine className="size-3.5" /> Fill form
+                        </Link>
+                        <Button size="sm" variant="outline" onClick={() => setApplicationFor(s)} disabled={!applicationOf(s) && !online}>
+                          <QrCode className="size-3.5" /> {applicationOf(s) ? "Show QR" : "Create link"}
+                        </Button>
+                      </>
                     )}
                     {stage === "social" && (
                       <Link href={`/field/social-form?studentId=${s.id}`} className={buttonVariants({ size: "sm" })}>

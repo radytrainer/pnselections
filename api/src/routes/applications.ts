@@ -98,6 +98,73 @@ applicationsRouter.post("/students/:id/application/new-link", async (req, res) =
 });
 
 // ---------------------------------------------------------------------------
+// Staff filling the form on the student's behalf (Field Mode, also offline:
+// the device syncs later with an Idempotency-Key). Same answers and file rules
+// as the public form, but no link check (the link may be closed or expired).
+// ---------------------------------------------------------------------------
+type Db = Parameters<Parameters<typeof asUser>[1]>[0];
+
+/** Creates the application row if needed (only after a passed interview). */
+async function ensureApplication(db: Db, studentId: string) {
+  const passed = await db.value<boolean>(`select ${PASSED_INTERVIEW_SQL} from students s where s.id = $1 and s.deleted_at is null`, [studentId]);
+  if (passed === null) throw notFound("Student");
+  if (!passed) throw badRequest("The application form is only for students who passed the interview");
+  await db.exec("insert into scholarship_applications (student_id) values ($1) on conflict (student_id) do nothing", [studentId]);
+}
+
+const STAFF_REASONS: Record<string, string> = {
+  bad_file: "Please choose a JPG, PNG or WebP image (or a PDF for documents)",
+  file_too_large: "That file is too big (max 5 MB)",
+  too_many_files: "At most 5 files can be attached",
+  forbidden: "You can't add files to this application",
+  not_found: "Application not found",
+};
+
+applicationsRouter.put("/students/:id/application/answers", async (req, res) => {
+  const studentId = uuidParam(req, "id");
+  const parsed = answers.safeParse(req.body?.data);
+  if (!parsed.success) throw badRequest("Some answers couldn't be saved. Please check the form.");
+  await asUser(req, async (db) => {
+    await ensureApplication(db, studentId);
+    await db.exec("update scholarship_applications set data = $2::jsonb, submitted_at = now() where student_id = $1", [studentId, JSON.stringify(parsed.data)]);
+  });
+  res.json(await readApplication(req, studentId));
+});
+
+/** ?kind=photo (replaces the previous photo) or ?kind=file (max 5). */
+applicationsRouter.post("/students/:id/application/files", async (req, res) => {
+  const studentId = uuidParam(req, "id");
+  const kind = req.query.kind === "photo" ? "photo" : req.query.kind === "file" ? "file" : null;
+  if (!kind) throw badRequest("kind must be photo or file");
+  try {
+    await runUpload(req, res);
+  } catch (e) {
+    if (e instanceof HttpError && e.message === "file_too_large") throw badRequest(STAFF_REASONS.file_too_large);
+    throw e;
+  }
+  const file = req.file;
+  const type = file ? FILE_TYPES[file.mimetype] : undefined;
+  if (!file || !type || (kind === "photo" && file.mimetype === "application/pdf") || !type.magic(file.buffer)) throw badRequest(STAFF_REASONS.bad_file);
+  const name = Buffer.from(file.originalname, "latin1").toString("utf8").slice(0, 200);
+  const result = await asUser(req, async (db) => {
+    await ensureApplication(db, studentId);
+    const r = await db.value<{ ok: boolean; reason?: string; id?: string; path?: string }>("select staff_application_add_file($1, $2, $3, $4)", [studentId, kind, type.ext, name]);
+    if (!r?.ok || !r.path) throw badRequest(STAFF_REASONS[r?.reason ?? ""] ?? "Upload failed");
+    await storage.put(`student-documents/${r.path}`, file.buffer, file.mimetype);
+    return { ok: true, id: r.id, kind, name };
+  });
+  res.status(201).json(result);
+});
+
+applicationsRouter.delete("/students/:id/application/files/:docId", async (req, res) => {
+  const studentId = uuidParam(req, "id");
+  const docId = uuidParam(req, "docId");
+  const r = await asUser(req, (db) => db.value<{ ok: boolean; reason?: string }>("select staff_application_remove_file($1, $2)", [studentId, docId]));
+  if (!r?.ok) throw badRequest(STAFF_REASONS[r?.reason ?? ""] ?? "Couldn't remove the file");
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
 // Public (no login)
 // ---------------------------------------------------------------------------
 const PUBLIC_CLAIMS = { sub: "public-application", app_role: "public" };

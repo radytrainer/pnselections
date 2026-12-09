@@ -30,8 +30,14 @@ export function syncOutbox(): Promise<SyncResult> {
         if (item.status !== "pending") continue;
         if (isOffline()) break;
         try {
+          let formData: FormData | undefined;
+          if (item.files?.length) {
+            formData = new FormData();
+            for (const f of item.files) formData.append(f.field, f.blob, f.name);
+          }
           await sendRequest(item.method, buildUrl(item.path), {
-            body: item.body,
+            body: formData ? undefined : item.body,
+            formData,
             headers: { "Idempotency-Key": item.id },
           });
           await removeOutboxItem(item.id);
@@ -52,7 +58,9 @@ export function syncOutbox(): Promise<SyncResult> {
         }
       }
       // Replace the optimistic offline copies with the server's real data.
-      await Promise.allSettled(Array.from(touchedStudents).map((id) => api.get(`/api/v1/students/${id}`)));
+      await Promise.allSettled(
+        Array.from(touchedStudents).flatMap((id) => [api.get(`/api/v1/students/${id}`), api.get(`/api/v1/students/${id}/application`)]),
+      );
     } finally {
       running = null;
     }
