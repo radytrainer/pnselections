@@ -60,7 +60,20 @@ export const NAV_ITEMS: NavItem[] = [
       "committee_member",
     ],
   },
-  { href: "/map", label: "Cambodia Map", icon: MapIcon },
+  {
+    href: "/info-sessions",
+    label: "IS",
+    icon: Megaphone,
+    // Same roles as the information_sessions RLS policies (0061).
+    roles: ["super_admin", "program_manager", "selection_team"],
+  },
+  {
+    href: "/exams",
+    label: "Written Exams",
+    icon: FileCheck2,
+    // Same roles as rbac enterExamScores / the exam_* RLS policies (0052).
+    roles: ["super_admin", "program_manager", "selection_team"],
+  },
   {
     href: "/students",
     label: "Students",
@@ -74,20 +87,6 @@ export const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
-    href: "/info-sessions",
-    label: "Information Sessions",
-    icon: Megaphone,
-    // Same roles as the information_sessions RLS policies (0061).
-    roles: ["super_admin", "program_manager", "selection_team"],
-  },
-  {
-    href: "/exams",
-    label: "Written Exams",
-    icon: FileCheck2,
-    // Same roles as rbac enterExamScores / the exam_* RLS policies (0052).
-    roles: ["super_admin", "program_manager", "selection_team"],
-  },
-  {
     href: "/field",
     label: "Field Mode (Offline)",
     icon: WifiOff,
@@ -98,6 +97,12 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Committee Queue",
     icon: Gavel,
     roles: ["super_admin", "program_manager", "selection_team", "committee_member", "home_visit_team"],
+  },
+  {
+    href: "/finalist",
+    label: "Finalists",
+    icon: Award,
+    roles: ["super_admin", "program_manager", "selection_team", "committee_member"],
   },
   {
     href: "/ngos",
@@ -125,17 +130,12 @@ export const NAV_ITEMS: NavItem[] = [
       "donor",
     ],
   },
-  {
-    href: "/finalist",
-    label: "Finalists",
-    icon: Award,
-    roles: ["super_admin", "program_manager", "selection_team", "committee_member"],
-  },
-  { href: "/admin/users", label: "Users", icon: ShieldCheck, roles: ["super_admin"] },
+  { href: "/map", label: "Cambodia Map", icon: MapIcon },
 ];
 
 /** Settings-type pages, grouped under one collapsible "Configuration" entry. */
 export const CONFIG_ITEMS: NavItem[] = [
+  { href: "/admin/users", label: "Users", icon: ShieldCheck, roles: ["super_admin"] },
   {
     href: "/students/trash",
     label: "Trash",
