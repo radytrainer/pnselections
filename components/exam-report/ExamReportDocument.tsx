@@ -1,8 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
 import type { ReactNode } from "react";
 import { reportPhotoUrl } from "@/services/annualReportService";
-import { TEXTS, type ReportPhoto, type SectionKey } from "@/features/exam-report/content";
-import { describeDates, fmt, lines, paragraphs, pct, summarySentence, type Count, type ExamReportModel, type PlaceRow, type Stat, type SubjectRow } from "@/features/exam-report/model";
+import type { ReportPhoto } from "@/features/exam-report/content";
+import { describeDates, fmt, lines, paragraphs, pct, reportSections, sectionNumber, summarySentence, type Count, type ExamReportModel, type PlaceRow, type Stat, type SubjectRow } from "@/features/exam-report/model";
 
 /**
  * The Exam Report as A4 pages, used by the editor preview (Written Exams →
@@ -64,48 +64,52 @@ export function examReportPrintCss(title: string) {
   `;
 }
 
-type SectionDef = { key: string; title: string; render: (n: string) => ReactNode };
-
 export function ExamReportDocument({ m }: { m: ExamReportModel }) {
-  const show = (k: SectionKey) => !m.hidden.has(k);
-  const t = (k: keyof typeof TEXTS) => m.content.texts?.[k]?.trim() ?? "";
-
-  // Section order; each gets the next number when shown.
-  const defs: (SectionDef | null)[] = [
-    { key: "intro", title: "Introduction", render: (n) => <Introduction m={m} n={n} /> },
-    show("glance") ? { key: "glance", title: "The exam at a glance", render: (n) => <Glance m={m} n={n} /> } : null,
-    show("rules") && m.hasRules ? { key: "rules", title: "Pass rules and failures", render: (n) => <Rules m={m} n={n} /> } : null,
-    show("subjects") ? { key: "subjects", title: "Subject performance", render: (n) => <Subjects m={m} n={n} /> } : null,
-    show("distribution") ? { key: "distribution", title: "Score distribution", render: (n) => <Distribution m={m} n={n} /> } : null,
-    show("gender") ? { key: "gender", title: "Results by gender", render: (n) => <Gender m={m} n={n} /> } : null,
-    show("centers") ? { key: "centers", title: "Results by exam center and province", render: (n) => <Centers m={m} n={n} /> } : null,
-    show("top") && m.top.length ? { key: "top", title: "Top scorers", render: (n) => <Top m={m} n={n} /> } : null,
-    ...(m.content.custom ?? [])
-      .filter((c) => c.title.trim() || c.text.trim() || c.photos?.length)
-      .map<SectionDef>((c) => ({
-        key: `custom-${c.id}`,
-        title: c.title.trim() || "Untitled section",
-        render: (n) => (
+  const sections = reportSections(m);
+  const render = (key: string, n: string, customId?: string): ReactNode => {
+    switch (key) {
+      case "intro":
+        return <Introduction m={m} n={n} />;
+      case "glance":
+        return <Glance m={m} n={n} />;
+      case "rules":
+        return <Rules m={m} n={n} />;
+      case "subjects":
+        return <Subjects m={m} n={n} />;
+      case "distribution":
+        return <Distribution m={m} n={n} />;
+      case "gender":
+        return <Gender m={m} n={n} />;
+      case "centers":
+        return <Centers m={m} n={n} />;
+      case "top":
+        return <Top m={m} n={n} />;
+      case "recommendations":
+        return <Recommendations m={m} n={n} />;
+      case "conclusion":
+        return <Conclusion m={m} n={n} />;
+      default: {
+        const c = m.content.custom?.find((x) => x.id === customId);
+        if (!c) return null;
+        const title = c.title.trim() || "Untitled section";
+        return (
           <Sheet>
-            <Head n={n} title={c.title.trim() || "Untitled section"} />
+            <Head n={n} title={title} />
             <Paras text={c.text} />
             <Photos photos={c.photos} />
           </Sheet>
-        ),
-      })),
-    lines(t("recommendations")).length ? { key: "recommendations", title: "Recommendations", render: (n) => <Recommendations m={m} n={n} /> } : null,
-    t("conclusion") || m.content.photos?.conclusion?.length ? { key: "conclusion", title: "Conclusion", render: (n) => <Conclusion m={m} n={n} /> } : null,
-  ];
-  const sections = defs.filter((d): d is SectionDef => d !== null);
-  const pad = (i: number) => String(i + 1).padStart(2, "0");
+        );
+      }
+    }
+  };
 
   return (
     <div className="er-doc">
       <style>{CSS}</style>
       <Cover m={m} />
-      <Contents m={m} sections={sections.map((s, i) => ({ n: pad(i), title: s.title }))} />
+      <Contents m={m} sections={sections.map((s, i) => ({ n: sectionNumber(i), title: s.title }))} />
       {sections.map((s, i) => (
-        <div key={s.key}>{s.render(pad(i))}</div>
+        <div key={s.key}>{render(s.key, sectionNumber(i), s.customId)}</div>
       ))}
     </div>
   );

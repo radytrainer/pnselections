@@ -343,3 +343,30 @@ export const lines = (text?: string) => (text ?? "").split("\n").map((l) => l.tr
 /** Paragraphs separated by blank lines (single newlines kept inside a paragraph). */
 export const paragraphs = (text?: string) => (text ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 
+
+/** A report section in print order. Custom sections carry their id. */
+export type ReportSection = { key: string; title: string; customId?: string };
+
+/** Which sections print, in order (shared by the printable page and the Word file so numbering matches). */
+export function reportSections(m: ExamReportModel): ReportSection[] {
+  const show = (k: SectionKey) => !m.hidden.has(k);
+  const t = (k: "recommendations" | "conclusion") => m.content.texts?.[k]?.trim() ?? "";
+  const out: (ReportSection | null)[] = [
+    { key: "intro", title: "Introduction" },
+    show("glance") ? { key: "glance", title: "The exam at a glance" } : null,
+    show("rules") && m.hasRules ? { key: "rules", title: "Pass rules and failures" } : null,
+    show("subjects") ? { key: "subjects", title: "Subject performance" } : null,
+    show("distribution") ? { key: "distribution", title: "Score distribution" } : null,
+    show("gender") ? { key: "gender", title: "Results by gender" } : null,
+    show("centers") ? { key: "centers", title: "Results by exam center and province" } : null,
+    show("top") && m.top.length ? { key: "top", title: "Top scorers" } : null,
+    ...(m.content.custom ?? [])
+      .filter((c) => c.title.trim() || c.text.trim() || c.photos?.length)
+      .map((c) => ({ key: `custom-${c.id}`, title: c.title.trim() || "Untitled section", customId: c.id })),
+    lines(t("recommendations")).length ? { key: "recommendations", title: "Recommendations" } : null,
+    t("conclusion") || m.content.photos?.conclusion?.length ? { key: "conclusion", title: "Conclusion" } : null,
+  ];
+  return out.filter((s): s is ReportSection => s !== null);
+}
+
+export const sectionNumber = (i: number) => String(i + 1).padStart(2, "0");

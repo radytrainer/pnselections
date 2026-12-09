@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Download, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { ArrowLeft, Download, FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ExamReportDocument, examReportPrintCss } from "@/components/exam-report/ExamReportDocument";
 import { buildExamReportModel } from "@/features/exam-report/model";
@@ -23,6 +24,7 @@ export default function ExamReportPrintPage() {
   const { user, loading: authLoading } = useAuth();
   const [data, setData] = useState<{ exam: ExamData; content: ExamReportContent } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [wordBusy, setWordBusy] = useState(false);
 
   useEffect(() => {
     if (authLoading || !user) return;
@@ -62,6 +64,19 @@ export default function ExamReportPrintPage() {
     };
   }, [model]);
 
+  async function downloadWord() {
+    if (!model) return;
+    setWordBusy(true);
+    try {
+      const { downloadExamReportDocx } = await import("@/features/exam-report/docx");
+      await downloadExamReportDocx(model);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't create the Word file");
+    } finally {
+      setWordBusy(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-100 py-6 print:bg-white print:py-0">
       <style>{examReportPrintCss(model?.title ?? "Entrance Examination Report")}</style>
@@ -71,6 +86,9 @@ export default function ExamReportPrintPage() {
         </Link>
         <div className="flex items-center gap-2">
           <span className="hidden text-xs text-muted-foreground lg:inline">For PDF, choose “Save as PDF” in the print window.</span>
+          <Button variant="outline" onClick={downloadWord} disabled={!model || wordBusy}>
+            {wordBusy ? <Loader2 className="animate-spin" /> : <FileText />} Download Word
+          </Button>
           <Button onClick={() => window.print()} disabled={!model}>
             <Download /> Download PDF
           </Button>

@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, ImagePlus, Loader2, Plus, Printer, Save, Trash2, X } from "lucide-react";
+import { ChevronDown, FileText, ImagePlus, Loader2, Plus, Printer, Save, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -43,6 +43,7 @@ export function ReportTab({ data }: { data: ExamData }) {
   const [loaded, setLoaded] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [wordBusy, setWordBusy] = useState(false);
   const [savedInfo, setSavedInfo] = useState<{ at: string | null; by: string | null }>({ at: null, by: null });
 
   useEffect(() => {
@@ -105,6 +106,18 @@ export function ReportTab({ data }: { data: ExamData }) {
     else window.location.href = url;
   }
 
+  async function downloadWord() {
+    setWordBusy(true);
+    try {
+      const { downloadExamReportDocx } = await import("@/features/exam-report/docx");
+      await downloadExamReportDocx(model);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't create the Word file");
+    } finally {
+      setWordBusy(false);
+    }
+  }
+
   if (!loaded) {
     return (
       <div className="space-y-3">
@@ -131,10 +144,13 @@ export function ReportTab({ data }: { data: ExamData }) {
             )}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           {dirty && <span className="text-xs font-medium text-amber-600">Unsaved changes</span>}
           <Button variant="outline" onClick={() => save()} disabled={saving || !dirty}>
             {saving ? <Loader2 className="animate-spin" /> : <Save />} Save
+          </Button>
+          <Button variant="outline" onClick={downloadWord} disabled={wordBusy}>
+            {wordBusy ? <Loader2 className="animate-spin" /> : <FileText />} Download Word
           </Button>
           <Button onClick={openPrint} disabled={saving}>
             <Printer /> Print / PDF
