@@ -1,0 +1,345 @@
+/**
+ * Turns a cycle's written-exam data into the Exam Report's figures: attendance,
+ * pass/fail, which pass rules candidates failed, per-subject statistics,
+ * score distributions, gender, center and province results, top scorers.
+ * Scores come from features/written-exam/scoring (the same as the Results tab).
+ */
+import {
+  candidateDetails,
+  candidateGender,
+  evaluate,
+  paperMax,
+  round,
+  ruleGroups,
+  ruleMax,
+
+  ruleThreshold,
+  subjectMax,
+  type CandidateResult,
+  type ExamData,
+  type ExamPaper,
+} from "@/features/written-exam/scoring";
+import { DEFAULT_TOP_COUNT, type ExamReportContent, type SectionKey } from "./content";
+
+export type Count = { total: number; female: number; male: number; other: number };
+export type Stat = { n: number; mean: number; median: number; min: number; max: number; sd: number };
+
+export type SubjectRow = {
+  key: string;
+  paper: string;
+  /** Subject name, or the paper name for a whole-paper row. */
+  name: string;
+  isPaperTotal: boolean;
+  /** Points available. */
+  max: number;
+  /** Minimum to pass, in points, when a pass rule targets exactly this subject/paper. */
+  threshold: number | null;
+  stat: Stat | null;
+  /** Candidates below the threshold (null without a threshold). */
+  below: number | null;
+  byGender: { female: Stat | null; male: Stat | null };
+  /** Candidates per 10%-of-max band: [0–10%), [10–20%) … [90–100%]. */
+  bands: number[];
+};
+
+export type RuleRow = { label: string; passed: number; failed: number; failedOnly: number };
+
+export type PlaceRow = { name: string; province?: string | null; sat: number; passed: number; avgPct: number | null };
+
+export type TopRow = {
+  rank: number;
+  name: string;
+  examNumber: string;
+  province: string | null;
+  scores: { paper: string; score: number; max: number }[];
+  pct: number;
+  passed: boolean;
+};
+
+export type ExamReportModel = {
+  cycleName: string;
+  title: string;
+  subtitle: string;
+  preparedBy: string;
+  generatedOn: string;
+  hasResults: boolean;
+  hasRules: boolean;
+  registered: Count;
+  sat: Count;
+  absent: number;
+  /** Sat some papers but not all (missing papers count as failed). */
+  partial: number;
+  excluded: number;
+  passed: Count;
+  failed: Count;
+  attendanceRate: number | null;
+  passRate: number | null;
+  papers: { name: string; questions: number; cancelled: number; max: number; subjects: string[]; sat: number }[];
+  rules: RuleRow[];
+  /** e.g. "Failed English only": 40, "Failed Math and Logic and English": 12. */
+  failureMix: { label: string; value: number }[];
+  subjects: SubjectRow[];
+  centers: PlaceRow[];
+  provinces: PlaceRow[];
+  top: TopRow[];
+  dates: { first: string; last: string } | null;
+  content: ExamReportContent;
+  hidden: Set<SectionKey>;
+};
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+const emptyCount = (): Count => ({ total: 0, female: 0, male: 0, other: 0 });
+
+function count<T>(items: T[], gender: (t: T) => string | null): Count {
+  const c = emptyCount();
+  for (const it of items) {
+    c.total++;
+    const g = gender(it);
+    if (g === "female") c.female++;
+    else if (g === "male") c.male++;
+    else c.other++;
+  }
+  return c;
+}
+
+export function stat(values: number[]): Stat | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const n = sorted.length;
+  const mean = sorted.reduce((s, v) => s + v, 0) / n;
+  const median = n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+  const sd = Math.sqrt(sorted.reduce((s, v) => s + (v - mean) ** 2, 0) / n);
+  return { n, mean: round(mean), median: round(median), min: sorted[0], max: sorted[n - 1], sd: round(sd) };
+}
+
+function bands(values: number[], max: number): number[] {
+  const out = Array.from({ length: 10 }, () => 0);
+  if (max <= 0) return out;
+  for (const v of values) out[Math.min(9, Math.max(0, Math.floor((v / max) * 10)))]++;
+  return out;
+}
+
+export const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
+export const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+/** Sentence-style list: "A", "A and B", "A, B and C". */
+function andList(items: string[]) {
+  return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function longDate(iso: string) {
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+}
+
+/** What a rule is about: the subject's name, or the paper's ("Mathematics", "English"). */
+function ruleTarget(data: ExamData, i: number) {
+  const rule = data.rules[i];
+  const paper = data.papers.find((p) => p.id === rule.paper_id);
+  const subject = rule.subject_id ? paper?.subjects.find((s) => s.id === rule.subject_id) : null;
+  return subject?.name ?? paper?.name ?? "Deleted paper";
+}
+
+/** Short name of a pass-rule group, e.g. "English" or "Mathematics or Logical Reasoning". */
+function groupTarget(data: ExamData, group: number[]) {
+  return group.map((i) => ruleTarget(data, i)).join(" or ");
+}
+
+/** "Mathematics ≥ 40% (8.4 / 21 points)" or "English ≥ 20 / 46 points". */
+function groupRuleLabel(data: ExamData, group: number[]) {
+  return group
+    .map((i) => {
+      const rule = data.rules[i];
+      const max = ruleMax(rule, data.papers);
+      const v = Number(rule.min_value);
+      const target = ruleTarget(data, i);
+      return rule.unit === "percent"
+        ? `${target} ≥ ${fmt(v)}% (${fmt(round(ruleThreshold(rule, max)))} / ${fmt(round(max))} points)`
+        : `${target} ≥ ${fmt(round(v))} / ${fmt(round(max))} points`;
+    })
+    .join(" or ");
+}
+
+// ---------------------------------------------------------------------------
+export function buildExamReportModel(data: ExamData, content: ExamReportContent): ExamReportModel {
+  const all = evaluate(data, data.rules);
+  const genderOf = (r: CandidateResult) => candidateGender(r.candidate);
+  const hasRules = data.rules.length > 0;
+
+  // "Sat" = at least one paper scored (scanned sheet or manual score).
+  const sat = all.filter((r) => Object.keys(r.scores).length > 0);
+  const counted = sat.filter((r) => !r.candidate.excluded);
+  const passed = counted.filter((r) => r.passed);
+  const failed = hasRules ? counted.filter((r) => !r.passed) : [];
+
+  // ---- Pass rules: failures per group ("or" alternatives form one group) ----
+  const groups = ruleGroups(data.rules);
+  const failedGroups = (r: CandidateResult) =>
+    groups.map((g, gi) => (g.some((i) => r.outcomes[i] === "pass") ? -1 : gi)).filter((gi) => gi >= 0);
+  const rules: RuleRow[] = groups.map((g, gi) => {
+    const failing = counted.filter((r) => failedGroups(r).includes(gi));
+    return {
+      label: groupRuleLabel(data, g),
+      passed: counted.length - failing.length,
+      failed: failing.length,
+      failedOnly: failing.filter((r) => failedGroups(r).length === 1).length,
+    };
+  });
+  const mix = new Map<string, number>();
+  for (const r of failed) {
+    const names = failedGroups(r).map((gi) => groupTarget(data, groups[gi]));
+    const label = names.length ? `Failed ${andList(names)}${names.length === 1 && groups.length > 1 ? " only" : ""}` : "Excluded";
+    mix.set(label, (mix.get(label) ?? 0) + 1);
+  }
+  const failureMix = [...mix.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+
+  // ---- Subjects (and paper totals) ----
+  const thresholdFor = (paperId: string, subjectId: string | null, max: number) => {
+    // Only a rule that stands alone (not an "or" alternative) is a real minimum for this subject.
+    const standalone = groups.filter((g) => g.length === 1).map((g) => data.rules[g[0]]);
+    const rule = standalone.find((r) => r.paper_id === paperId && (r.subject_id ?? null) === subjectId);
+    return rule ? round(ruleThreshold(rule, max)) : null;
+  };
+  const subjects: SubjectRow[] = [];
+  const pushRow = (paper: ExamPaper, name: string, subjectId: string | null, max: number, get: (r: CandidateResult) => number | undefined) => {
+    const rows = counted.filter((r) => r.scores[paper.id]);
+    const values = rows.map(get).filter((v): v is number => typeof v === "number");
+    const threshold = thresholdFor(paper.id, subjectId, max);
+    const forGender = (g: string) => stat(rows.filter((r) => genderOf(r) === g).map(get).filter((v): v is number => typeof v === "number"));
+    subjects.push({
+      key: `${paper.id}:${subjectId ?? "total"}`,
+      paper: paper.name,
+      name,
+      isPaperTotal: subjectId === null && paper.subjects.length > 0,
+      max: round(max),
+      threshold,
+      stat: stat(values),
+      below: threshold === null ? null : values.filter((v) => v + 1e-9 < threshold).length,
+      byGender: { female: forGender("female"), male: forGender("male") },
+      bands: bands(values, max),
+    });
+  };
+  for (const paper of [...data.papers].sort((a, b) => a.sort_order - b.sort_order)) {
+    for (const sub of [...paper.subjects].sort((a, b) => a.sort_order - b.sort_order)) {
+      pushRow(paper, sub.name, sub.id, subjectMax(paper, sub), (r) => r.scores[paper.id]?.subjects[sub.id]?.score);
+    }
+    pushRow(paper, paper.subjects.length ? `${paper.name} (total)` : paper.name, null, paperMax(paper), (r) => r.scores[paper.id]?.total);
+  }
+
+  // ---- Overall % per candidate (sum of paper scores / sum of maximums) ----
+  const totalMax = data.papers.reduce((s, p) => s + paperMax(p), 0);
+  const overallPct = (r: CandidateResult) => {
+    const earned = data.papers.reduce((s, p) => s + (r.scores[p.id]?.total ?? 0), 0);
+    return totalMax > 0 ? (earned / totalMax) * 100 : 0;
+  };
+
+  // ---- Centers and provinces ----
+  const centerById = new Map(data.centers.map((c) => [c.id, c]));
+  const provinceOf = (r: CandidateResult) =>
+    candidateDetails(r.candidate).province?.trim() ||
+    (r.candidate.center_id ? centerById.get(r.candidate.center_id)?.province_name : null) ||
+    "Not recorded";
+  const place = (name: string, list: CandidateResult[], province?: string | null): PlaceRow => ({
+    name,
+    province,
+    sat: list.length,
+    passed: list.filter((r) => r.passed).length,
+    avgPct: list.length ? round(list.reduce((s, r) => s + overallPct(r), 0) / list.length) : null,
+  });
+  const byKey = (key: (r: CandidateResult) => string) => {
+    const m = new Map<string, CandidateResult[]>();
+    for (const r of counted) m.set(key(r), [...(m.get(key(r)) ?? []), r]);
+    return m;
+  };
+  const centers = [...byKey((r) => r.candidate.center_id ?? "").entries()]
+    .map(([id, list]) => {
+      const c = id ? centerById.get(id) : null;
+      return place(c?.name ?? "No center assigned", list, c?.province_name ?? null);
+    })
+    .sort((a, b) => b.sat - a.sat);
+  const provinces = [...byKey(provinceOf).entries()].map(([name, list]) => place(name, list)).sort((a, b) => b.sat - a.sat);
+
+  // ---- Top scorers ----
+  const topCount = Math.max(0, Math.min(50, content.topCount ?? DEFAULT_TOP_COUNT));
+  const top: TopRow[] = [...counted]
+    .sort((a, b) => overallPct(b) - overallPct(a))
+    .slice(0, topCount)
+    .map((r, i) => {
+      const d = candidateDetails(r.candidate);
+      return {
+        rank: i + 1,
+        name: `${d.firstName} ${d.lastName}`.trim() || r.candidate.full_name || "—",
+        examNumber: r.candidate.exam_number,
+        province: provinceOf(r) === "Not recorded" ? null : provinceOf(r),
+        scores: data.papers.map((p) => ({ paper: p.name, score: round(r.scores[p.id]?.total ?? 0), max: round(paperMax(p)) })),
+        pct: round(overallPct(r)),
+        passed: r.passed,
+      };
+    });
+
+  // ---- Papers ----
+  const papers = [...data.papers]
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((p) => ({
+      name: p.name,
+      questions: p.questions.length,
+      cancelled: p.questions.filter((q) => q.cancelled).length,
+      max: round(paperMax(p)),
+      subjects: [...p.subjects].sort((a, b) => a.sort_order - b.sort_order).map((s) => `${s.name} (${round(subjectMax(p, s))})`),
+      sat: sat.filter((r) => r.scores[p.id]).length,
+    }));
+
+  const sessionDates = data.centers.flatMap((c) => c.sessions.map((s) => s.session_date)).sort();
+  const dates = sessionDates.length ? { first: sessionDates[0], last: sessionDates[sessionDates.length - 1] } : null;
+
+  return {
+    cycleName: data.cycle.name,
+    title: content.title?.trim() || "Entrance Examination Report",
+    subtitle: content.subtitle?.trim() || `Written exam results · ${data.cycle.name}`,
+    preparedBy: content.preparedBy?.trim() || "Selection Team, Passerelles numériques Cambodia",
+    generatedOn: longDate(new Date().toISOString()),
+    hasResults: sat.length > 0,
+    hasRules,
+    registered: count(all, genderOf),
+    sat: count(sat, genderOf),
+    absent: all.length - sat.length,
+    partial: data.papers.length > 1 ? sat.filter((r) => data.papers.some((p) => !r.scores[p.id])).length : 0,
+    excluded: sat.length - counted.length,
+    passed: count(passed, genderOf),
+    failed: count(failed, genderOf),
+    attendanceRate: all.length ? pct(sat.length, all.length) : null,
+    passRate: hasRules && counted.length ? pct(passed.length, counted.length) : null,
+    papers,
+    rules,
+    failureMix,
+    subjects,
+    centers,
+    provinces,
+    top,
+    dates,
+    content,
+    hidden: new Set(content.hidden ?? []),
+  };
+}
+
+export const describeDates = (d: ExamReportModel["dates"]) =>
+  !d ? null : d.first === d.last ? longDate(d.first) : `${longDate(d.first)} – ${longDate(d.last)}`;
+
+/** One-paragraph summary generated from the figures (printed before staff's own text). */
+export function summarySentence(m: ExamReportModel): string {
+  if (!m.hasResults) return "No exam results have been imported for this cycle yet.";
+  const parts = [
+    `${fmt(m.sat.total)} of ${fmt(m.registered.total)} registered candidates sat the written exam (${m.attendanceRate}% attendance)`,
+  ];
+  if (m.passRate !== null) parts.push(`${fmt(m.passed.total)} passed (${m.passRate}%) and ${fmt(m.failed.total)} did not meet the pass rules`);
+  const when = describeDates(m.dates);
+  return `${parts.join("; ")}.${when ? ` The exam was held on ${when}.` : ""}`;
+}
+
+/** Lines of a "one per line" text, without blanks. */
+export const lines = (text?: string) => (text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+/** Paragraphs separated by blank lines (single newlines kept inside a paragraph). */
+export const paragraphs = (text?: string) => (text ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+

@@ -15,6 +15,7 @@ import { ImportTab } from "@/components/exams/ImportTab";
 import { AnalysisTab } from "@/components/exams/AnalysisTab";
 import { RulesTab } from "@/components/exams/RulesTab";
 import { ResultsTab } from "@/components/exams/ResultsTab";
+import { ReportTab } from "@/components/exams/ReportTab";
 import { useCycleFilter } from "@/hooks/useCycleFilter";
 import { useOfflineStatus } from "@/hooks/useOfflineStatus";
 import { useRole } from "@/hooks/useRole";
@@ -32,6 +33,7 @@ const TABS = [
   { value: "import", label: "Import results" },
   { value: "analysis", label: "Question analysis" },
   { value: "rules", label: "Pass rules" },
+  { value: "report", label: "Report" },
 ] as const;
 type Tab = (typeof TABS)[number]["value"];
 const TAB_KEY = "exams-tab";
@@ -183,6 +185,9 @@ export default function ExamsPage() {
           </TabsContent>
           <TabsContent value="results" className="mt-4">
             <ResultsTab data={data} canEdit={canEdit} reload={reload} />
+          </TabsContent>
+          <TabsContent value="report" className="mt-4">
+            <ReportTab data={data} />
           </TabsContent>
         </Tabs>
       )}
