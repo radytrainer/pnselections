@@ -185,7 +185,7 @@ export default function CommitteeDossierPage() {
           <StudentAvatar photoPath={photoPath} initials={initials} size="size-12" />
           <div>
             <Link href="/committee/queue" className="text-sm text-muted-foreground hover:underline">
-              ← Back to Committee Queue
+              ← Back to Committees
             </Link>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold">

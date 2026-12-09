@@ -205,7 +205,7 @@ export default function SelectionCyclesPage() {
             <p>
               <span className="font-medium text-foreground">Starting a new generation:</span> create its cycle, then
               press <span className="font-medium text-foreground">Make active</span>. New students are added to the
-              active cycle, and Dashboard, Map, Students, Committee Queue, Finalists, Selection Process and Field Mode
+              active cycle, and Dashboard, Map, Students, Committees, Finalists, Selection Process and Field Mode
               show it by default.
             </p>
             <p>

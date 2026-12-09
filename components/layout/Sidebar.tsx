@@ -93,7 +93,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/committee/queue",
-    label: "Committee Queue",
+    label: "Committees",
     icon: Gavel,
     roles: ["super_admin", "program_manager", "selection_team", "committee_member", "home_visit_team"],
   },

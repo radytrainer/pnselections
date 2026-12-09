@@ -106,7 +106,7 @@ export function StudentStatusBadge({ student: s }: { student: StudentListItem })
       {inCommitteeQueue ? (
         <Tooltip>
           <TooltipTrigger render={<Link href={`/committee/${s.id}`} />}>{badge}</TooltipTrigger>
-          <TooltipContent>Open in Committee Queue</TooltipContent>
+          <TooltipContent>Open in Committees</TooltipContent>
         </Tooltip>
       ) : (
         badge

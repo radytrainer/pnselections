@@ -215,7 +215,7 @@ export default function CommitteeQueuePage() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Committee Queue</h1>
+          <h1 className="text-2xl font-semibold">Committees</h1>
           <p className="text-sm text-muted-foreground">
             Students ready for a final decision, and decisions awaiting sign-off.
           </p>
