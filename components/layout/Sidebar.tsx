@@ -15,7 +15,6 @@ import {
   ClipboardList,
   FileCheck2,
   GraduationCap,
-  History,
   Gavel,
   LayoutDashboard,
   Megaphone,
@@ -159,12 +158,6 @@ export const CONFIG_ITEMS: NavItem[] = [
     label: "Interview Questions",
     icon: MessageCircleQuestionMark,
     roles: ["super_admin"],
-  },
-  {
-    href: "/admin/audit-logs",
-    label: "Audit Logs",
-    icon: History,
-    roles: ["super_admin", "program_manager"],
   },
   {
     href: "/admin/backup",
