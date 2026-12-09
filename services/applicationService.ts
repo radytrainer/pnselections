@@ -78,7 +78,10 @@ export async function uploadApplicationFile(studentId: string, kind: "photo" | "
     return { id: r.id, name: r.name ?? file.name, queued: false };
   } catch (error) {
     // Lost connection mid-upload: same id, so a copy the server did get isn't saved twice.
-    if (error instanceof TypeError || error instanceof OfflineError) return queue(id);
+    // (A failed sign-in token refresh means no network as well.)
+    const noNetwork =
+      error instanceof TypeError || error instanceof OfflineError || (error as { code?: unknown } | null)?.code === "auth/network-request-failed";
+    if (noNetwork) return queue(id);
     throw error;
   }
 }

@@ -74,7 +74,8 @@ export async function downloadForOffline(onProgress?: (message: string) => void,
   ]);
 
   onProgress?.("Saving the app for offline use…");
-  await precachePages();
+  const savedPages = await precachePages();
+  await setMeta(PAGES_SAVED_KEY, { at: Date.now(), pages: savedPages } satisfies PagesSaved);
   // Loaded on demand by the application QR code; fetch it now so the service worker has it offline.
   await import("qrcode").catch(() => {});
 
@@ -102,15 +103,17 @@ export async function patchDownloadedStudent(id: string, patch: Record<string, u
 /**
  * Loads each offline page and the JS/CSS it references while online, so the
  * service worker has them cached (navigations network-first, /_next/static
- * cache-first).
+ * cache-first). Returns the pages that were saved.
  */
-async function precachePages() {
+async function precachePages(pages: readonly string[] = OFFLINE_PAGES) {
   const assets = new Set<string>();
-  for (const page of OFFLINE_PAGES) {
+  const saved: string[] = [];
+  for (const page of pages) {
     try {
       const res = await fetch(page, { credentials: "include" });
       if (!res.ok || res.redirected) continue;
       const html = await res.text();
+      saved.push(page);
       // Paths may contain parentheses, e.g. /_next/static/chunks/app/(dashboard)/field/page-….js
       for (const match of html.matchAll(/\/_next\/static\/[^"'\s\\]+/g)) assets.add(match[0]);
     } catch {
@@ -118,4 +121,39 @@ async function precachePages() {
     }
   }
   await Promise.allSettled(Array.from(assets).map((asset) => fetch(asset)));
+  return saved;
+}
+
+const PAGES_SAVED_KEY = "offline-pages-saved";
+type PagesSaved = { at: number; pages: string[] };
+/** Re-save the pages at least this often, so an app update reaches devices that don't download again. */
+const PAGES_REFRESH_MS = 6 * 60 * 60 * 1000;
+let ensuring: Promise<void> | null = null;
+
+/**
+ * Keeps Field Mode's pages saved for offline use without a new download:
+ * saves any page this device doesn't have yet (e.g. one added by an app
+ * update after the last download) and refreshes them all every few hours.
+ * Call while online; does nothing without a service worker.
+ */
+export function ensureOfflinePages(): Promise<void> {
+  if (ensuring) return ensuring;
+  ensuring = (async () => {
+    if (typeof caches === "undefined" || typeof navigator === "undefined" || !navigator.serviceWorker?.controller || !navigator.onLine) return;
+    const missing: string[] = [];
+    for (const page of OFFLINE_PAGES) {
+      const hit = await caches.match(page, { ignoreSearch: true, ignoreVary: true }).catch(() => undefined);
+      if (!hit) missing.push(page);
+    }
+    const last = await getMeta<PagesSaved>(PAGES_SAVED_KEY);
+    const stale = !last || Date.now() - last.at > PAGES_REFRESH_MS || OFFLINE_PAGES.some((p) => !last.pages.includes(p));
+    if (!missing.length && !stale) return;
+    const saved = await precachePages(stale ? OFFLINE_PAGES : missing);
+    if (saved.length) await setMeta(PAGES_SAVED_KEY, { at: Date.now(), pages: stale ? saved : [...new Set([...(last?.pages ?? []), ...saved])] } satisfies PagesSaved);
+  })()
+    .catch(() => {})
+    .finally(() => {
+      ensuring = null;
+    });
+  return ensuring;
 }

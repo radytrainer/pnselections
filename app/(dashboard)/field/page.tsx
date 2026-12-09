@@ -15,7 +15,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useOfflineStatus } from "@/hooks/useOfflineStatus";
 import { useRole } from "@/hooks/useRole";
 import { displayStudentStatus, hasPassedInterview, studentStatusLabel, STUDENT_STATUS_BADGE_CLASSES, type AppRole, type StudentStatus } from "@/lib/constants";
-import { downloadForOffline, getBundleInfo, getDownloadedStudents, patchDownloadedStudent, type BundleInfo } from "@/lib/offline/bundle";
+import { downloadForOffline, ensureOfflinePages, getBundleInfo, getDownloadedStudents, patchDownloadedStudent, type BundleInfo } from "@/lib/offline/bundle";
 import { getStudentApplication } from "@/services/applicationService";
 import type { OfflineStudent } from "@/lib/offline/fallback";
 import { takeFlash } from "@/lib/offline/store";
@@ -72,6 +72,8 @@ export default function FieldModePage() {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [pickedStage, setPickedStage] = useState<Stage | null>(null);
   const [applicationFor, setApplicationFor] = useState<OfflineStudent | null>(null);
+  /** Whether the application form page is saved on this device (false: it can't open offline yet). */
+  const [formPageSaved, setFormPageSaved] = useState<boolean | null>(null);
 
   const load = useCallback(async () => {
     const [bundleInfo, list] = await Promise.all([getBundleInfo(), getDownloadedStudents()]);
@@ -85,6 +87,15 @@ export default function FieldModePage() {
     const flash = takeFlash();
     if (flash) toast.success(flash);
   }, [load]);
+
+  useEffect(() => {
+    if (typeof caches === "undefined") return;
+    // Online, save it now if missing (e.g. downloaded before the form existed); then check.
+    (online ? ensureOfflinePages() : Promise.resolve())
+      .then(() => caches.match("/field/application", { ignoreSearch: true, ignoreVary: true }))
+      .then((hit) => setFormPageSaved(!!hit))
+      .catch(() => setFormPageSaved(null));
+  }, [online, info]);
 
   async function handleDownload() {
     setDownloading("Starting…");
@@ -302,9 +313,20 @@ export default function FieldModePage() {
                     )}
                     {stage === "application" && (
                       <>
-                        <Link href={`/field/application?studentId=${s.id}`} className={buttonVariants({ size: "sm" })}>
-                          <PenLine className="size-3.5" /> Fill form
-                        </Link>
+                        {!online && formPageSaved === false ? (
+                          <Button
+                            size="sm"
+                            onClick={() =>
+                              toast.error("The application form isn't saved on this device yet. Open Field Mode once with internet (or tap Download again), then it works offline.")
+                            }
+                          >
+                            <PenLine className="size-3.5" /> Fill form
+                          </Button>
+                        ) : (
+                          <Link href={`/field/application?studentId=${s.id}`} className={buttonVariants({ size: "sm" })}>
+                            <PenLine className="size-3.5" /> Fill form
+                          </Link>
+                        )}
                         <Button size="sm" variant="outline" onClick={() => setApplicationFor(s)} disabled={!applicationOf(s) && !online}>
                           <QrCode className="size-3.5" /> {applicationOf(s) ? "Show QR" : "Create link"}
                         </Button>
