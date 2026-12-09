@@ -15,7 +15,7 @@ export type StudentListItem = Student & {
   provinces: { name_en: string } | null;
   school_partners: { school_name: string } | null;
   ngo_partners: { organization_name: string } | null;
-  committee_decisions: { decision: string | null; poor_level: string | null } | null;
+  committee_decisions: { decision: string | null; poor_level: string | null; rejection_reason?: string | null } | null;
   // Just enough to answer "did the current user record this student's
   // social form" (lib/rbac.ts#sendToCommittee) and to show the latest
   // home visitor's name in the students list. `age`/`major` are only

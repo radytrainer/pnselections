@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { asUser } from "../auth";
-import { notFound } from "../errors";
+import { badRequest, notFound } from "../errors";
 import { publish, subscribe } from "../redis";
 import { insertRow, updateRows } from "../sql";
 import { Params, qs, toMany, toOne, today, uuidParam } from "./util";
@@ -65,6 +65,7 @@ const decisionBody = z.object({
   cycleId: z.string().uuid(),
   decision: z.string(),
   poorLevel: z.string().nullable().optional(),
+  rejectionReason: z.string().trim().max(2000).nullable().optional(),
 });
 
 /**
@@ -73,6 +74,9 @@ const decisionBody = z.object({
  */
 committeeRouter.post("/decisions", async (req, res) => {
   const input = decisionBody.parse(req.body);
+  if (input.decision === "rejected" && !input.rejectionReason) {
+    throw badRequest("A reason is required to reject a student");
+  }
   await asUser(req, async (db) => {
     await insertRow(
       db,
@@ -83,6 +87,7 @@ committeeRouter.post("/decisions", async (req, res) => {
         decision: input.decision,
         decision_date: today(),
         poor_level: input.poorLevel ?? null,
+        rejection_reason: input.decision === "rejected" ? input.rejectionReason : null,
         approval_status: "pending",
         approved_by: null,
       },
@@ -124,7 +129,7 @@ committeeRouter.post("/send/:studentId", async (req, res) => {
   const studentId = uuidParam(req, "studentId");
   await asUser(req, async (db) => {
     await db.exec(
-      `update committee_decisions set decision = null, poor_level = null, approval_status = 'pending', approved_by = null
+      `update committee_decisions set decision = null, poor_level = null, rejection_reason = null, approval_status = 'pending', approved_by = null
        where student_id = $1`,
       [studentId],
     );

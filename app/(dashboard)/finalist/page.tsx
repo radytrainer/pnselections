@@ -15,6 +15,16 @@ import { CycleSelect } from "@/components/forms/CycleSelect";
 import { SearchInput, matchesSearch } from "@/components/forms/SearchInput";
 import { RoleGate } from "@/components/layout/RoleGate";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { FinalistReportView } from "@/components/finalist/FinalistReportView";
 import { useCycleFilter } from "@/hooks/useCycleFilter";
 import { MAX_ELIGIBLE_AGE, MIN_ELIGIBLE_AGE, POOR_LEVELS, POOR_LEVEL_BADGE_CLASSES } from "@/lib/constants";
@@ -47,18 +57,81 @@ const MOVE_TARGET_META: Record<FinalistOutcome, { label: string; icon: typeof Aw
   },
 };
 
+/** Asks for the (required) reason before moving a student to the Rejected List. */
+function RejectDialog({
+  student,
+  onClose,
+  onConfirm,
+}: {
+  student: StudentListItem | null;
+  onClose: () => void;
+  onConfirm: (student: StudentListItem, reason: string) => Promise<boolean>;
+}) {
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (student) setReason("");
+  }, [student]);
+
+  const submit = async () => {
+    if (!student || !reason.trim()) return;
+    setSaving(true);
+    const ok = await onConfirm(student, reason.trim());
+    setSaving(false);
+    if (ok) onClose();
+  };
+
+  return (
+    <Dialog open={student !== null} onOpenChange={(open) => !open && !saving && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            Reject {student?.first_name} {student?.last_name}?
+          </DialogTitle>
+          <DialogDescription>They will move to the Rejected List. Explain why for the record.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <Label htmlFor="rejection-reason">Reason for rejection</Label>
+          <Textarea
+            id="rejection-reason"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="e.g. Family income is above the eligibility threshold"
+            rows={4}
+            maxLength={2000}
+            autoFocus
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button variant="destructive" onClick={submit} disabled={saving || !reason.trim()}>
+            {saving ? "Rejecting..." : "Reject Student"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function FinalistTable({
   data,
   emptyLabel,
   onChanged,
   moveTargets = [],
+  showRejectionReason = false,
 }: {
   data: StudentListItem[];
   emptyLabel: string;
   onChanged: () => void;
   /** The other outcomes this table's students can be reclassified straight to, without a full committee re-review. */
   moveTargets?: FinalistOutcome[];
+  showRejectionReason?: boolean;
 }) {
+  const [rejecting, setRejecting] = useState<StudentListItem | null>(null);
+
   const handleSendBack = async (student: StudentListItem) => {
     if (
       !window.confirm(
@@ -76,22 +149,33 @@ function FinalistTable({
     }
   };
 
-  const handleMoveTo = async (student: StudentListItem, target: FinalistOutcome) => {
-    if (!window.confirm(`Move ${student.first_name} ${student.last_name} to ${MOVE_TARGET_META[target].verb}?`)) {
-      return;
-    }
+  const moveStudent = async (student: StudentListItem, target: FinalistOutcome, rejectionReason?: string) => {
     try {
       await recordCommitteeDecision({
         studentId: student.id,
         cycleId: student.cycle_id,
         decision: target,
         poorLevel: (student.committee_decisions?.poor_level ?? undefined) as (typeof POOR_LEVELS)[number] | undefined,
+        rejectionReason,
       });
       toast.success(`Moved to ${MOVE_TARGET_META[target].verb}`);
       onChanged();
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to move student");
+      return false;
     }
+  };
+
+  const handleMoveTo = (student: StudentListItem, target: FinalistOutcome) => {
+    if (target === "rejected") {
+      setRejecting(student);
+      return;
+    }
+    if (!window.confirm(`Move ${student.first_name} ${student.last_name} to ${MOVE_TARGET_META[target].verb}?`)) {
+      return;
+    }
+    void moveStudent(student, target);
   };
 
   const columns: ColumnDef<StudentListItem>[] = [
@@ -171,6 +255,20 @@ function FinalistTable({
           "—"
         ),
     },
+    ...(showRejectionReason
+      ? [
+          {
+            id: "rejection_reason",
+            header: "Reason",
+            meta: { card: "detail" } satisfies ResponsiveColumnMeta<StudentListItem>,
+            cell: ({ row }) => (
+              <span className="line-clamp-2 max-w-xs whitespace-pre-wrap" title={row.original.committee_decisions?.rejection_reason ?? undefined}>
+                {row.original.committee_decisions?.rejection_reason || "—"}
+              </span>
+            ),
+          } satisfies ColumnDef<StudentListItem>,
+        ]
+      : []),
     {
       id: "actions",
       header: "",
@@ -223,7 +321,16 @@ function FinalistTable({
     },
   ];
 
-  return <ResponsiveDataTable data={data} columns={columns} getRowId={(s) => s.id} empty={emptyLabel} />;
+  return (
+    <>
+      <ResponsiveDataTable data={data} columns={columns} getRowId={(s) => s.id} empty={emptyLabel} />
+      <RejectDialog
+        student={rejecting}
+        onClose={() => setRejecting(null)}
+        onConfirm={(student, reason) => moveStudent(student, "rejected", reason)}
+      />
+    </>
+  );
 }
 
 /** Age, flagged red with a warning icon when outside the eligible range. */
@@ -252,6 +359,7 @@ function finalistSearchFields(s: StudentListItem) {
     s.gender,
     getMajor(s),
     s.committee_decisions?.poor_level,
+    s.committee_decisions?.rejection_reason,
   ];
 }
 
@@ -406,6 +514,7 @@ export default function FinalistPage() {
               emptyLabel={rejected.length === 0 ? "No rejected students." : `No students match "${search}".`}
               onChanged={fetchData}
               moveTargets={["selected", "waitlisted"]}
+              showRejectionReason
             />
           </TabsContent>
         </Tabs>

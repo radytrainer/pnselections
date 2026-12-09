@@ -52,6 +52,8 @@ export async function recordCommitteeDecision(input: {
   cycleId: string;
   decision: NonNullable<CommitteeDecisionInsert["decision"]>;
   poorLevel?: CommitteeDecisionInsert["poor_level"];
+  /** Required by the API when decision is "rejected"; ignored otherwise. */
+  rejectionReason?: string;
 }) {
   await api.post("/api/v1/committee/decisions", input);
 }

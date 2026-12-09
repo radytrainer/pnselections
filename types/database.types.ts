@@ -879,6 +879,7 @@ export type Database = {
           decision: "selected" | "waitlisted" | "rejected" | "eliminated" | "declined" | null;
           decision_date: string | null;
           poor_level: "A+" | "A" | "A-" | "B+" | "B" | "B-" | null;
+          rejection_reason: string | null;
           approval_status: "pending" | "approved" | "rejected";
           approved_by: string | null;
           created_at: string;
@@ -891,6 +892,7 @@ export type Database = {
           decision?: "selected" | "waitlisted" | "rejected" | "eliminated" | "declined" | null;
           decision_date?: string | null;
           poor_level?: "A+" | "A" | "A-" | "B+" | "B" | "B-" | null;
+          rejection_reason?: string | null;
           approval_status?: "pending" | "approved" | "rejected";
           approved_by?: string | null;
           created_at?: string;
