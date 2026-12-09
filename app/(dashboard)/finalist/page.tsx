@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { AlertTriangle, Award, BarChart3, Clock, Download, Undo2, UserX } from "lucide-react";
-import { listFinalists, type StudentListItem } from "@/services/studentService";
+import { listFinalists, updateStudent, type StudentListItem } from "@/services/studentService";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useRole } from "@/hooks/useRole";
+import { can } from "@/lib/rbac";
 import { recordCommitteeDecision, sendToCommittee } from "@/services/committeeService";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -56,6 +59,76 @@ const MOVE_TARGET_META: Record<FinalistOutcome, { label: string; icon: typeof Aw
     className: "text-red-600 hover:text-red-700",
   },
 };
+
+const BAC_II_GRADES = ["A", "B", "C", "D", "E", "F"] as const;
+type BacIIGrade = (typeof BAC_II_GRADES)[number];
+/** Select value for "not entered yet" (Select items need a string). */
+const NO_GRADE = "none";
+
+function BacIIGradeText({ grade }: { grade: BacIIGrade | null }) {
+  if (!grade) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className={cn("font-semibold", grade === "F" && "text-red-600")}>
+      {grade}
+      {grade === "F" && <span className="ml-1 text-xs font-medium">(Fail)</span>}
+    </span>
+  );
+}
+
+/** BacII result: a dropdown for staff who can edit students, plain text for everyone else. */
+function BacIIGradeCell({
+  student,
+  onSaved,
+}: {
+  student: StudentListItem;
+  onSaved: (studentId: string, grade: BacIIGrade | null) => void;
+}) {
+  const { role } = useRole();
+  const [grade, setGrade] = useState<BacIIGrade | null>(student.bac_ii_grade ?? null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setGrade(student.bac_ii_grade ?? null);
+  }, [student.bac_ii_grade]);
+
+  if (!can(role, "createEditStudents")) return <BacIIGradeText grade={grade} />;
+
+  const change = async (next: string | null) => {
+    const value = !next || next === NO_GRADE ? null : (next as BacIIGrade);
+    if (value === grade) return;
+    const previous = grade;
+    setGrade(value);
+    setSaving(true);
+    try {
+      await updateStudent(student.id, { bac_ii_grade: value });
+      onSaved(student.id, value);
+      toast.success(`BacII result for ${student.first_name} ${student.last_name} saved`);
+    } catch (error) {
+      setGrade(previous);
+      toast.error(error instanceof Error ? error.message : "Failed to save BacII result");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Select value={grade ?? NO_GRADE} onValueChange={change} disabled={saving}>
+      <SelectTrigger size="sm" className="w-24" aria-label={`BacII result for ${student.first_name} ${student.last_name}`}>
+        <SelectValue>{(v: string) => <BacIIGradeText grade={v === NO_GRADE ? null : (v as BacIIGrade)} />}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NO_GRADE}>
+          <span className="text-muted-foreground">Not set</span>
+        </SelectItem>
+        {BAC_II_GRADES.map((g) => (
+          <SelectItem key={g} value={g}>
+            <BacIIGradeText grade={g} />
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 /** Asks for the (required) reason before moving a student to the Rejected List. */
 function RejectDialog({
@@ -120,12 +193,14 @@ function FinalistTable({
   data,
   emptyLabel,
   onChanged,
+  onBacIISaved,
   moveTargets = [],
   showRejectionReason = false,
 }: {
   data: StudentListItem[];
   emptyLabel: string;
   onChanged: () => void;
+  onBacIISaved: (studentId: string, grade: BacIIGrade | null) => void;
   /** The other outcomes this table's students can be reclassified straight to, without a full committee re-review. */
   moveTargets?: FinalistOutcome[];
   showRejectionReason?: boolean;
@@ -215,6 +290,19 @@ function FinalistTable({
       header: "Major",
       meta: { card: "detail" } satisfies ResponsiveColumnMeta<StudentListItem>,
       cell: ({ row }) => getMajor(row.original) ?? "—",
+    },
+    {
+      id: "bac_ii_grade",
+      header: "BacII Result",
+      meta: {
+        card: "summary",
+        cardCell: (student) => (
+          <>
+            BacII <BacIIGradeCell student={student} onSaved={onBacIISaved} />
+          </>
+        ),
+      } satisfies ResponsiveColumnMeta<StudentListItem>,
+      cell: ({ row }) => <BacIIGradeCell student={row.original} onSaved={onBacIISaved} />,
     },
     {
       id: "province",
@@ -438,6 +526,15 @@ export default function FinalistPage() {
     fetchData();
   }, [fetchData]);
 
+  // Patch the saved grade into whichever list holds the student, without refetching everything.
+  const handleBacIISaved = useCallback((studentId: string, grade: BacIIGrade | null) => {
+    const patch = (list: StudentListItem[]) =>
+      list.map((s) => (s.id === studentId ? { ...s, bac_ii_grade: grade } : s));
+    setSelected(patch);
+    setWaitlisted(patch);
+    setRejected(patch);
+  }, []);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -490,6 +587,7 @@ export default function FinalistPage() {
               data={shownSelected}
               emptyLabel={selected.length === 0 ? "No students selected yet." : `No students match "${search}".`}
               onChanged={fetchData}
+              onBacIISaved={handleBacIISaved}
               moveTargets={["waitlisted", "rejected"]}
             />
           </TabsContent>
@@ -504,6 +602,7 @@ export default function FinalistPage() {
                 waitlisted.length === 0 ? "No students on the waiting list." : `No students match "${search}".`
               }
               onChanged={fetchData}
+              onBacIISaved={handleBacIISaved}
               moveTargets={["selected", "rejected"]}
             />
           </TabsContent>
@@ -513,6 +612,7 @@ export default function FinalistPage() {
               data={shownRejected}
               emptyLabel={rejected.length === 0 ? "No rejected students." : `No students match "${search}".`}
               onChanged={fetchData}
+              onBacIISaved={handleBacIISaved}
               moveTargets={["selected", "waitlisted"]}
               showRejectionReason
             />

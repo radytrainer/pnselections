@@ -321,6 +321,7 @@ export type Database = {
             | "declined"
             | "dropped_out";
           elimination_reason: string | null;
+          bac_ii_grade: "A" | "B" | "C" | "D" | "E" | "F" | null;
           interview_center_id: string | null;
           created_at: string;
           updated_at: string;
@@ -369,6 +370,7 @@ export type Database = {
             | "declined"
             | "dropped_out";
           elimination_reason?: string | null;
+          bac_ii_grade?: "A" | "B" | "C" | "D" | "E" | "F" | null;
           interview_center_id?: string | null;
           created_at?: string;
           updated_at?: string;
