@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { AlertTriangle, Award, BarChart3, Clock, Download, Undo2 } from "lucide-react";
+import { AlertTriangle, Award, BarChart3, Clock, Download, Undo2, UserX } from "lucide-react";
 import { listFinalists, type StudentListItem } from "@/services/studentService";
 import { recordCommitteeDecision, sendToCommittee } from "@/services/committeeService";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -34,22 +34,30 @@ async function exportFinalistsToExcel(selected: StudentListItem[], waitlisted: S
   }
 }
 
-const MOVE_TARGET_META: Record<"selected" | "waitlisted", { label: string; icon: typeof Award; verb: string }> = {
+type FinalistOutcome = "selected" | "waitlisted" | "rejected";
+
+const MOVE_TARGET_META: Record<FinalistOutcome, { label: string; icon: typeof Award; verb: string; className?: string }> = {
   selected: { label: "Move to Main List", icon: Award, verb: "the main list" },
   waitlisted: { label: "Move to Waiting List", icon: Clock, verb: "the waiting list" },
+  rejected: {
+    label: "Move to Rejected List",
+    icon: UserX,
+    verb: "the rejected list",
+    className: "text-red-600 hover:text-red-700",
+  },
 };
 
 function FinalistTable({
   data,
   emptyLabel,
   onChanged,
-  moveTarget,
+  moveTargets = [],
 }: {
   data: StudentListItem[];
   emptyLabel: string;
   onChanged: () => void;
-  /** The other outcome this table's students can be reclassified straight to, without a full committee re-review. */
-  moveTarget?: "selected" | "waitlisted";
+  /** The other outcomes this table's students can be reclassified straight to, without a full committee re-review. */
+  moveTargets?: FinalistOutcome[];
 }) {
   const handleSendBack = async (student: StudentListItem) => {
     if (
@@ -68,7 +76,7 @@ function FinalistTable({
     }
   };
 
-  const handleMoveTo = async (student: StudentListItem, target: "selected" | "waitlisted") => {
+  const handleMoveTo = async (student: StudentListItem, target: FinalistOutcome) => {
     if (!window.confirm(`Move ${student.first_name} ${student.last_name} to ${MOVE_TARGET_META[target].verb}?`)) {
       return;
     }
@@ -172,27 +180,27 @@ function FinalistTable({
         return (
           <RoleGate capability="recordCommitteeDecision">
             <div className="flex items-center gap-1">
-              {moveTarget &&
-                (() => {
-                  const { label, icon: MoveIcon } = MOVE_TARGET_META[moveTarget];
-                  return (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={label}
-                            onClick={() => handleMoveTo(student, moveTarget)}
-                          />
-                        }
-                      >
-                        <MoveIcon className="size-4" />
-                      </TooltipTrigger>
-                      <TooltipContent>{label}</TooltipContent>
-                    </Tooltip>
-                  );
-                })()}
+              {moveTargets.map((target) => {
+                const { label, icon: MoveIcon, className } = MOVE_TARGET_META[target];
+                return (
+                  <Tooltip key={target}>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={label}
+                          className={className}
+                          onClick={() => handleMoveTo(student, target)}
+                        />
+                      }
+                    >
+                      <MoveIcon className="size-4" />
+                    </TooltipTrigger>
+                    <TooltipContent>{label}</TooltipContent>
+                  </Tooltip>
+                );
+              })}
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -280,8 +288,9 @@ export default function FinalistPage() {
   const cycleLabel = cycleId ? (cycles.find((c) => c.id === cycleId)?.name ?? "Selection cycle") : "All selection cycles";
   const [selected, setSelected] = useState<StudentListItem[]>([]);
   const [waitlisted, setWaitlisted] = useState<StudentListItem[]>([]);
+  const [rejected, setRejected] = useState<StudentListItem[]>([]);
   const [loading, setLoading] = useState(true);
-  // One search for both lists, so switching tabs keeps what you typed.
+  // One search for all lists, so switching tabs keeps what you typed.
   const [search, setSearch] = useState("");
   const shownSelected = useMemo(
     () => selected.filter((s) => matchesSearch(search, finalistSearchFields(s))),
@@ -291,19 +300,25 @@ export default function FinalistPage() {
     () => waitlisted.filter((s) => matchesSearch(search, finalistSearchFields(s))),
     [waitlisted, search],
   );
+  const shownRejected = useMemo(
+    () => rejected.filter((s) => matchesSearch(search, finalistSearchFields(s))),
+    [rejected, search],
+  );
 
   const fetchData = useCallback(async () => {
     if (cyclesLoading) return;
     const seq = ++fetchSeq.current;
     setLoading(true);
     try {
-      const [selectedList, waitlistedList] = await Promise.all([
+      const [selectedList, waitlistedList, rejectedList] = await Promise.all([
         listFinalists("selected", cycleId || undefined),
         listFinalists("waitlisted", cycleId || undefined),
+        listFinalists("rejected", cycleId || undefined),
       ]);
       if (seq !== fetchSeq.current) return;
       setSelected(selectedList);
       setWaitlisted(waitlistedList);
+      setRejected(rejectedList);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to load finalists");
     } finally {
@@ -351,6 +366,10 @@ export default function FinalistPage() {
               <Clock className="size-4" />
               Waiting List ({waitlisted.length})
             </TabsTrigger>
+            <TabsTrigger value="rejected" className="gap-1.5">
+              <UserX className="size-4" />
+              Rejected List ({rejected.length})
+            </TabsTrigger>
             <TabsTrigger value="report" className="gap-1.5">
               <BarChart3 className="size-4" />
               Report
@@ -363,7 +382,7 @@ export default function FinalistPage() {
               data={shownSelected}
               emptyLabel={selected.length === 0 ? "No students selected yet." : `No students match "${search}".`}
               onChanged={fetchData}
-              moveTarget="waitlisted"
+              moveTargets={["waitlisted", "rejected"]}
             />
           </TabsContent>
           <TabsContent value="report" className="mt-4">
@@ -377,7 +396,16 @@ export default function FinalistPage() {
                 waitlisted.length === 0 ? "No students on the waiting list." : `No students match "${search}".`
               }
               onChanged={fetchData}
-              moveTarget="selected"
+              moveTargets={["selected", "rejected"]}
+            />
+          </TabsContent>
+          <TabsContent value="rejected" className="mt-4 space-y-4">
+            <ListSearch value={search} onChange={setSearch} shown={shownRejected.length} total={rejected.length} />
+            <FinalistTable
+              data={shownRejected}
+              emptyLabel={rejected.length === 0 ? "No rejected students." : `No students match "${search}".`}
+              onChanged={fetchData}
+              moveTargets={["selected", "waitlisted"]}
             />
           </TabsContent>
         </Tabs>

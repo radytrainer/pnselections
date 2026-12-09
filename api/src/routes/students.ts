@@ -156,7 +156,9 @@ studentsRouter.get("/home-visitors", async (req, res) => {
 
 studentsRouter.get("/finalists", async (req, res) => {
   const decision = qs(req, "decision");
-  if (decision !== "selected" && decision !== "waitlisted") throw badRequest("decision must be selected or waitlisted");
+  if (decision !== "selected" && decision !== "waitlisted" && decision !== "rejected") {
+    throw badRequest("decision must be selected, waitlisted or rejected");
+  }
   const cycleId = qs(req, "cycleId");
 
   const rows = await asUser(req, (db) => {

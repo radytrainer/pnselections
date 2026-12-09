@@ -133,7 +133,7 @@ export async function listHomeVisitors(cycleId?: string): Promise<string[]> {
  * "selected" is ordered A+ → B- (worst-off first); "waitlisted" has no
  * committee-defined order so it's left alphabetical by name.
  */
-export async function listFinalists(decision: "selected" | "waitlisted", cycleId?: string) {
+export async function listFinalists(decision: "selected" | "waitlisted" | "rejected", cycleId?: string) {
   const list = await api.get<StudentListItem[]>("/api/v1/students/finalists", { decision, cycleId });
 
   if (decision === "selected") {
