@@ -44,7 +44,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CommitteeRatingPanel } from "@/components/committee/CommitteeRatingPanel";
 import { RatingAverageChart } from "@/components/committee/RatingAverageChart";
 import { SocialFormSummary } from "@/components/committee/SocialFormSummary";
-import { SocialFormPresentation } from "@/components/committee/SocialFormPresentation";
+import { SocialFormPresentation, type PresentationFact } from "@/components/committee/SocialFormPresentation";
 import {
   CATEGORY_BADGE_CLASSES,
   CATEGORY_LABELS,
@@ -335,12 +335,14 @@ export default function CommitteeDossierPage() {
                           code: student.student_code,
                           photoPath,
                           initials,
-                          facts: [
-                            GENDER_LABELS[student.gender] ?? student.gender,
-                            displayAge != null ? `${displayAge} years old` : "",
-                            student.provinces?.name_en ?? "",
-                            student.school_partners?.school_name ?? "",
-                          ].filter(Boolean),
+                          facts: (
+                            [
+                              { kind: "gender", value: GENDER_LABELS[student.gender] ?? student.gender ?? "" },
+                              { kind: "age", value: displayAge != null ? `${displayAge} years old` : "" },
+                              { kind: "province", value: student.provinces?.name_en ?? "" },
+                              { kind: "school", value: student.school_partners?.school_name ?? "" },
+                            ] satisfies PresentationFact[]
+                          ).filter((f) => f.value),
                         }}
                       />
                     </div>
