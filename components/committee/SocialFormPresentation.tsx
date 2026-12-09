@@ -1,6 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
@@ -30,14 +41,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { StudentAvatar } from "@/components/students/StudentAvatar";
 import { buildSections, buildVac, type Need, type Row } from "@/components/committee/SocialFormSummary";
+import { bodyFont, titleFont } from "@/components/committee/presentationFonts";
 import {
-  CATEGORY_BADGE_CLASSES,
   CATEGORY_LABELS,
   FAILED_HOME_VISIT_THRESHOLD,
   isFailedHomeVisit,
-  VAC_TIER_BADGE_CLASSES,
   VAC_TIER_LABELS,
   type SocialFormCategory,
+  type VacTier,
 } from "@/features/social-form/scoring";
 import type { SocialAssessmentRow } from "@/services/committeeService";
 import { cn } from "@/lib/utils";
@@ -52,7 +63,7 @@ export type PresentationStudent = {
   facts: PresentationFact[];
 };
 
-type SectionSlide = { kind: "section"; title: string; icon: LucideIcon; rows: Row[]; badge?: ReactNode };
+type SectionSlide = { kind: "section"; title: string; icon: LucideIcon; rows: Row[] };
 type Slide =
   | { kind: "overview"; title: string; icon: LucideIcon }
   | SectionSlide
@@ -61,115 +72,216 @@ type Slide =
 /** A row with where it lives, so summary/overview items can jump to it. */
 type Located = Row & { section: string; icon: LucideIcon; slide: number; row: number };
 
-/** Need → look. Status colors always come with an icon and a word (never color alone). */
-const NEED: Record<Need, { label: string; plural: string; icon: LucideIcon; tile: string; pill: string; bar: string; dot: string; text: string }> = {
-  high: {
-    label: "Concern",
-    plural: "Concerns",
-    icon: AlertTriangle,
-    tile: "border-rose-200 bg-rose-50/80 dark:border-rose-500/30 dark:bg-rose-500/10",
-    pill: "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300",
-    bar: "bg-rose-500",
-    dot: "bg-rose-500 text-white",
-    text: "text-rose-600 dark:text-rose-400",
-  },
-  medium: {
-    label: "Watch",
-    plural: "To watch",
-    icon: AlertCircle,
-    tile: "border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/10",
-    pill: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
-    bar: "bg-amber-400",
-    dot: "bg-amber-400 text-white",
-    text: "text-amber-600 dark:text-amber-400",
-  },
-  low: {
-    label: "OK",
-    plural: "Strengths",
-    icon: CheckCircle2,
-    tile: "border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-500/10",
-    pill: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
-    bar: "bg-emerald-500",
-    dot: "bg-emerald-500 text-white",
-    text: "text-emerald-600 dark:text-emerald-400",
-  },
+// ---------------------------------------------------------------------------
+// Notebook look: paper, ink, highlighters, sticky notes
+// ---------------------------------------------------------------------------
+const INK = "#26304a";
+const INK_SOFT = "#6a6577";
+const PAPER = "#fffcf3";
+/** A hand-drawn box (uneven corners). */
+const HAND = "255px 18px 225px 18px / 18px 225px 18px 255px";
+const HAND_SMALL = "120px 10px 110px 10px / 10px 110px 10px 120px";
+
+const PAPER_STYLE: CSSProperties = {
+  backgroundColor: PAPER,
+  // Ruled lines + red margin + a soft shadow where the page meets the binding.
+  backgroundImage: [
+    "linear-gradient(90deg, rgba(60,40,20,0.10) 0, rgba(60,40,20,0) 2.2rem)",
+    "linear-gradient(90deg, transparent calc(3.4rem - 1px), rgba(220,80,80,0.35) calc(3.4rem - 1px), rgba(220,80,80,0.35) calc(3.4rem + 1px), transparent calc(3.4rem + 1px))",
+    "repeating-linear-gradient(180deg, transparent 0, transparent 31px, rgba(80,120,200,0.14) 31px, rgba(80,120,200,0.14) 32px)",
+  ].join(", "),
+  color: INK,
+  boxShadow: "0 1px 1px rgba(0,0,0,0.06), 0 18px 40px -18px rgba(70,45,10,0.45)",
+};
+
+/** Need → ink color, highlighter and sticky-note color. Always shown with an icon and a word. */
+const NEED: Record<Need, { label: string; plural: string; icon: LucideIcon; ink: string; mark: string; bar: string; note: string }> = {
+  high: { label: "Concern", plural: "Concerns", icon: AlertTriangle, ink: "#be123c", mark: "rgba(251,113,133,0.38)", bar: "rgba(244,63,94,0.75)", note: "#ffe1e6" },
+  medium: { label: "Watch", plural: "To watch", icon: AlertCircle, ink: "#b45309", mark: "rgba(250,204,21,0.5)", bar: "rgba(245,158,11,0.75)", note: "#fff1b8" },
+  low: { label: "OK", plural: "Strengths", icon: CheckCircle2, ink: "#15803d", mark: "rgba(74,222,128,0.38)", bar: "rgba(34,197,94,0.7)", note: "#dcfce7" },
 };
 const NEEDS: Need[] = ["high", "medium", "low"];
 
 const FACT_ICON: Record<PresentationFact["kind"], LucideIcon> = { gender: UserRound, age: Cake, province: MapPin, school: School };
 
-/** The household's poverty category as a banner tone (the badge colors are shared with the rest of the app). */
-const VERDICT_TONE: Record<SocialFormCategory | "failed", { ring: string; icon: string; glow: string }> = {
-  very_poor: { ring: "border-emerald-200 dark:border-emerald-500/30", icon: "from-emerald-500 to-teal-500", glow: "bg-emerald-400/20" },
-  poor: { ring: "border-sky-200 dark:border-sky-500/30", icon: "from-sky-500 to-blue-600", glow: "bg-sky-400/20" },
-  medium: { ring: "border-amber-200 dark:border-amber-500/30", icon: "from-amber-400 to-orange-500", glow: "bg-amber-400/20" },
-  relatively_well_off: { ring: "border-slate-200 dark:border-slate-500/30", icon: "from-slate-400 to-slate-600", glow: "bg-slate-400/20" },
-  failed: { ring: "border-rose-200 dark:border-rose-500/30", icon: "from-rose-500 to-red-600", glow: "bg-rose-400/20" },
+/** Highlighter colour per poverty category / checklist tier (same meaning as the app's badges). */
+const CATEGORY_MARK: Record<SocialFormCategory | "failed", string> = {
+  very_poor: "rgba(74,222,128,0.4)",
+  poor: "rgba(96,165,250,0.4)",
+  medium: "rgba(251,191,36,0.45)",
+  relatively_well_off: "rgba(148,163,184,0.45)",
+  failed: "rgba(251,113,133,0.45)",
 };
+const VAC_MARK: Record<VacTier, string> = { high: NEED.high.mark, moderate: NEED.medium.mark, low: NEED.low.mark };
 
-/** Text-size steps for the A− / A+ buttons (multiplies the slide's base size). */
+/** Text-size steps for the A− / A+ buttons (multiplies the page's base size). */
 const SCALES = [0.85, 1, 1.15, 1.3, 1.5];
-/** Smallest automatic shrink when a slide doesn't fit; below that the slide scrolls. */
+/** Smallest automatic shrink when a page doesn't fit; below that the page scrolls. */
 const MIN_FIT = 0.6;
-/** Base slide text size (everything on a slide is sized in em from this). */
+/** Base page text size (everything on a page is sized in em from this). */
 const slideFont = (scale: number) => `calc(clamp(13px, 0.8vw + 0.45vh, 19px) * ${scale})`;
 /** Max poverty score on the gauge. */
 const POVERTY_MAX = 60;
+/** Page-turn length (the keyframes below use it too). */
+const TURN_MS = 900;
+
+const BOOK_CSS = `
+.pn-turn { backface-visibility: hidden; will-change: transform; animation-duration: ${TURN_MS}ms; animation-timing-function: cubic-bezier(.45,.05,.25,1); animation-fill-mode: forwards; }
+.pn-turn-fwd { transform-origin: left center; animation-name: pn-fwd; }
+.pn-turn-back { transform-origin: right center; animation-name: pn-back; }
+@keyframes pn-fwd { 0% { transform: rotateY(0deg); } 70% { opacity: 1; } 100% { transform: rotateY(-118deg); opacity: 0; } }
+@keyframes pn-back { 0% { transform: rotateY(0deg); } 70% { opacity: 1; } 100% { transform: rotateY(118deg); opacity: 0; } }
+.pn-gloss { position: absolute; inset: 0; pointer-events: none; animation: pn-fade-in ${TURN_MS}ms ease-in forwards; }
+@keyframes pn-fade-in { from { opacity: 0; } to { opacity: 1; } }
+.pn-shade { position: absolute; inset: 0; pointer-events: none; animation: pn-fade-out ${TURN_MS}ms ease-out forwards; }
+@keyframes pn-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes pn-ink { from { opacity: 0; transform: translateY(4px); filter: blur(1.5px); } to { opacity: 1; transform: none; filter: none; } }
+@media (prefers-reduced-motion: reduce) { .pn-turn, .pn-gloss, .pn-shade { display: none; } }
+`;
 
 function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Fades/slides a block in, `i` steps after the slide appears (staggered entrance). */
+/** False inside the page that is turning away: it shows its content as it was, without entrance animations. */
+const AnimateContext = createContext(true);
+
+/** Ink appearing on the page: fades in shortly after the page opens (staggered by `i`). */
 function Reveal({ i = 0, className, style, children }: { i?: number; className?: string; style?: CSSProperties; children: ReactNode }) {
+  const animate = useContext(AnimateContext) && !prefersReducedMotion();
+  return (
+    <div className={className} style={animate ? { animation: "pn-ink 600ms ease-out both", animationDelay: `${180 + Math.min(i, 14) * 70}ms`, ...style } : style}>
+      {children}
+    </div>
+  );
+}
+
+/** Counts up from 0 to the value when the page opens. */
+function CountUp({ value, duration = 900 }: { value: number; duration?: number }) {
+  const animate = useContext(AnimateContext);
+  const [shown, setShown] = useState(() => (!animate || prefersReducedMotion() ? value : 0));
+  useEffect(() => {
+    if (!animate || prefersReducedMotion()) {
+      setShown(value);
+      return;
+    }
+    let raf = 0;
+    const start = performance.now() + 250;
+    const step = (now: number) => {
+      const t = Math.max(0, Math.min(1, (now - start) / duration));
+      setShown(value * (1 - Math.pow(1 - t, 3)));
+      if (t < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value, duration, animate]);
+  return <>{Number.isInteger(value) ? Math.round(shown) : shown.toFixed(1)}</>;
+}
+
+/** True shortly after the page opens (at once on the turning page), so CSS transitions animate from their start. */
+function useEntered() {
+  const animate = useContext(AnimateContext);
+  const [entered, setEntered] = useState(!animate);
+  useEffect(() => {
+    if (!animate) return;
+    const t = window.setTimeout(() => setEntered(true), 250);
+    return () => window.clearTimeout(t);
+  }, [animate]);
+  return entered;
+}
+
+/** Text with a highlighter stroke behind it. */
+function Mark({ color, children, className }: { color: string; children: ReactNode; className?: string }) {
+  return (
+    <span
+      className={cn("box-decoration-clone px-[0.15em]", className)}
+      style={{ backgroundImage: `linear-gradient(176deg, transparent 38%, ${color} 40%, ${color} 88%, transparent 90%)` }}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** A hand-drawn wavy underline. */
+function Squiggle({ color = INK, className }: { color?: string; className?: string }) {
+  return (
+    <svg viewBox="0 0 200 10" preserveAspectRatio="none" className={cn("block h-[0.4em] w-full", className)} aria-hidden>
+      <path d="M2 6 Q 18 1, 34 6 T 66 6 T 98 6 T 130 6 T 162 6 T 198 5" stroke={color} strokeWidth="2.4" fill="none" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** "Concern" / "Watch" / "OK" written and circled in the need's ink. */
+function NeedTag({ need, className }: { need: Need; className?: string }) {
+  const n = NEED[need];
+  return (
+    <span
+      className={cn("inline-flex shrink-0 items-center gap-[0.25em] border-[1.5px] px-[0.5em] py-[0.02em] text-[0.78em] font-bold", className)}
+      style={{ color: n.ink, borderColor: n.ink, borderRadius: HAND_SMALL }}
+    >
+      <n.icon className="size-[1em]" strokeWidth={2.4} />
+      {n.label}
+    </span>
+  );
+}
+
+/** Heading text in the title handwriting. */
+function Title({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
+  return (
+    <span className={cn("leading-none font-bold", className)} style={{ fontFamily: "var(--font-title)", ...style }}>
+      {children}
+    </span>
+  );
+}
+
+/** The student's photo as a taped polaroid. */
+function Polaroid({ student, tilt = -2, size }: { student: PresentationStudent; tilt?: number; size: string }) {
+  return (
+    <div className="relative mx-auto w-full bg-white p-[0.55em] pb-[0.4em] shadow-[0_2px_4px_rgba(0,0,0,0.12),0_12px_24px_-12px_rgba(0,0,0,0.35)]" style={{ transform: `rotate(${tilt}deg)` }}>
+      <span
+        aria-hidden
+        className="absolute -top-[0.7em] left-1/2 z-10 h-[1.5em] w-[5.5em] -translate-x-1/2 rotate-[-3deg] bg-[#f5e6a8]/75 shadow-sm"
+        style={{ clipPath: "polygon(3% 0, 97% 4%, 100% 100%, 0 96%)" }}
+      />
+      <StudentAvatar
+        photoPath={student.photoPath}
+        initials={student.initials}
+        shape="square"
+        size={size}
+        displayWidth={520}
+        className="rounded-none text-[3em] font-medium"
+        zoomable
+        alt={student.name}
+      />
+      <div className="pt-[0.35em] text-center">
+        <Title className="block text-[1.7em]">{student.name}</Title>
+        {student.code && (
+          <span className="text-[0.8em]" style={{ color: INK_SOFT }}>
+            {student.code}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A sticky note. */
+function Sticky({ color, tilt = 0, className, children }: { color: string; tilt?: number; className?: string; children: ReactNode }) {
   return (
     <div
-      className={cn("motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3", className)}
-      // animation-duration, not a duration-* class: that would also make font-size transition and break the fit-to-screen measuring.
-      style={{ animationDuration: "500ms", animationDelay: `${Math.min(i, 14) * 60}ms`, animationFillMode: "both", ...style }}
+      className={cn("relative p-[0.8em] shadow-[0_1px_2px_rgba(0,0,0,0.1),0_10px_18px_-12px_rgba(0,0,0,0.45)]", className)}
+      style={{ backgroundColor: color, transform: `rotate(${tilt}deg)`, borderBottomRightRadius: "1.2em 0.4em" }}
     >
       {children}
     </div>
   );
 }
 
-/** Counts up from 0 to the value when it first shows (instant with reduced motion). */
-function CountUp({ value, duration = 900 }: { value: number; duration?: number }) {
-  const [shown, setShown] = useState(() => (prefersReducedMotion() ? value : 0));
-  useEffect(() => {
-    if (prefersReducedMotion()) {
-      setShown(value);
-      return;
-    }
-    let raf = 0;
-    const start = performance.now();
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
-      setShown(value * (1 - Math.pow(1 - t, 3)));
-      if (t < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [value, duration]);
-  return <>{Number.isInteger(value) ? Math.round(shown) : shown.toFixed(1)}</>;
-}
-
-/** True one frame after mount, so CSS transitions can animate from their start state. */
-function useEntered() {
-  const [entered, setEntered] = useState(false);
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => setEntered(true));
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  return entered;
-}
-
 /**
- * Full-screen, step-by-step view of one home visit for the selection
- * committee (projector/TV): an overview (who, the household's verdict, both
- * scores, key concerns, the visitor's comment), one Social Form section per
- * slide as colour-coded cards, and a closing summary. Click a card to
- * spotlight it; arrows, swipe or the section bar to move.
+ * Full-screen view of one home visit for the selection committee
+ * (projector/TV), styled as a handwritten notebook: an overview page, one
+ * page per Social Form section, and a closing summary. Next/Previous turn the
+ * page like a book. Click a card to spotlight it.
  */
 export function SocialFormPresentation({
   assessment,
@@ -190,6 +302,8 @@ export function SocialFormPresentation({
   );
 }
 
+type Turn = { key: number; slide: number; dir: 1 | -1; font: string };
+
 function PresentationView({
   assessment,
   student,
@@ -203,44 +317,31 @@ function PresentationView({
   const navRef = useRef<HTMLElement>(null);
   const touchX = useRef<number | null>(null);
   const [index, setIndex] = useState(0);
-  /** Direction of the last move, for the slide-in animation. */
-  const [dir, setDir] = useState<1 | -1>(1);
+  /** The page currently turning away (drawn over the new page), if any. */
+  const [turn, setTurn] = useState<Turn | null>(null);
   const [scaleIdx, setScaleIdx] = useState(1);
-  /** Spotlighted card on the current slide (row index), or null. */
+  /** Spotlighted card on the current page (row index), or null. */
   const [spot, setSpot] = useState<number | null>(null);
 
   const category = assessment.category as SocialFormCategory;
   const failed = isFailedHomeVisit(assessment.final_score ?? 0, assessment.manual_failed);
   const scoreLabel = failed ? "Failed Home Visit" : CATEGORY_LABELS[category];
-  const scoreClass = failed ? "bg-red-100 text-red-700" : CATEGORY_BADGE_CLASSES[category];
+  const scoreMark = CATEGORY_MARK[failed ? "failed" : category] ?? CATEGORY_MARK.medium;
   const vac = useMemo(() => buildVac(assessment), [assessment]);
   // A checklist with nothing answered has no meaningful score (0/36 would read as "high vulnerability").
   const vacRecorded = !!vac.tier && vac.answered > 0 && assessment.vac_total_score != null;
 
   const slides = useMemo<Slide[]>(() => {
     const list: Slide[] = [{ kind: "overview", title: "Overview", icon: UserRound }];
-    if (vac.rows.length) {
-      list.push({
-        kind: "section",
-        title: "Vulnerability Checklist",
-        icon: ListChecks,
-        rows: vac.rows,
-        badge: vacRecorded ? (
-          <span className={cn("rounded-full px-[0.75em] py-[0.25em] text-[0.85em] font-medium", VAC_TIER_BADGE_CLASSES[vac.tier!])}>
-            {assessment.vac_total_score}/36 · {VAC_TIER_LABELS[vac.tier!]}
-            {vac.answered < vac.total ? ` · ${vac.answered}/${vac.total} answered` : ""}
-          </span>
-        ) : undefined,
-      });
-    }
+    if (vac.rows.length) list.push({ kind: "section", title: "Vulnerability Checklist", icon: ListChecks, rows: vac.rows });
     for (const sec of buildSections(assessment)) {
       if (sec.rows.length) list.push({ kind: "section", title: sec.title, icon: sec.icon, rows: sec.rows });
     }
     list.push({ kind: "summary", title: "Summary", icon: ClipboardCheck });
     return list;
-  }, [assessment, vac, vacRecorded]);
+  }, [assessment, vac]);
 
-  /** Every need-tagged answer, with its slide/row, for the overview cards and the summary. */
+  /** Every need-tagged answer, with its page/row, for the overview notes and the summary. */
   const located = useMemo<Located[]>(() => {
     const out: Located[] = [];
     slides.forEach((s, slide) => {
@@ -254,17 +355,31 @@ function PresentationView({
   const counts = { high: 0, medium: 0, low: 0 };
   for (const l of located) counts[l.need!] += 1;
   const concerns = located.filter((l) => l.need === "high");
+  const areas = slides.flatMap((s, i) => (s.kind === "section" ? [{ title: s.title, icon: s.icon, slide: i, total: s.rows.length }] : []));
+
+  const pageRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const last = slides.length - 1;
   const go = useCallback(
     (i: number, spotlight: number | null = null) => {
       const next = Math.max(0, Math.min(last, i));
-      setDir(next >= index ? 1 : -1);
+      if (next !== index && !prefersReducedMotion()) {
+        // The page we're leaving turns away on top, at the size it was shown.
+        setTurn({ key: Date.now(), slide: index, dir: next > index ? 1 : -1, font: contentRef.current?.style.fontSize || slideFont(1) });
+      }
       setIndex(next);
       setSpot(spotlight);
     },
     [last, index],
   );
+
+  // The turning page goes away when its animation ends (with a timer as a fallback).
+  useEffect(() => {
+    if (!turn) return;
+    const t = window.setTimeout(() => setTurn((cur) => (cur?.key === turn.key ? null : cur)), TURN_MS + 80);
+    return () => window.clearTimeout(t);
+  }, [turn]);
 
   const close = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -310,19 +425,13 @@ function PresentationView({
     navRef.current?.querySelector<HTMLElement>("[aria-current=step]")?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
   }, [index]);
 
-  const slide = slides[index];
   const comments = assessment.visitor_comments?.trim() || null;
   const facts = [
     { label: "Poverty certificate", value: assessment.poverty_certificate ?? "" },
     { label: "Distance from town", value: assessment.distance_from_town ?? "" },
   ].filter((f) => f.value);
-  // Areas in slide order, for the summary.
-  const areas = slides.flatMap((s, i) => (s.kind === "section" ? [{ title: s.title, icon: s.icon, slide: i, total: s.rows.length }] : []));
-  const sectionNo = slide.kind === "section" ? areas.findIndex((a) => a.slide === index) + 1 : 0;
 
-  // ---- Fit to screen: shrink the text (everything is sized in em) until the slide fits without scrolling.
-  const mainRef = useRef<HTMLElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
+  // ---- Fit to the page: shrink the text (everything is sized in em) until the page fits without scrolling.
   const [viewport, setViewport] = useState("");
   const [tick, setTick] = useState(0);
   const [fit, setFit] = useState(1);
@@ -330,10 +439,12 @@ function PresentationView({
     const onResize = () => setViewport(`${window.innerWidth}x${window.innerHeight}`);
     onResize();
     window.addEventListener("resize", onResize);
+    // The handwriting fonts finishing loading change every size: fit again.
+    document.fonts?.ready.then(() => setTick((t) => t + 1)).catch(() => {});
     return () => window.removeEventListener("resize", onResize);
   }, []);
   useEffect(() => {
-    // A photo finishing loading changes the slide's height: fit again.
+    // A photo finishing loading changes the page's height: fit again.
     const c = contentRef.current;
     if (!c) return;
     const onLoad = () => setTick((t) => t + 1);
@@ -342,11 +453,11 @@ function PresentationView({
   }, [index]);
   useLayoutEffect(() => {
     // Largest size (≤ the chosen A size) that fits, found by trying sizes before paint.
-    const m = mainRef.current;
+    const page = pageRef.current;
     const c = contentRef.current;
-    if (!m || !c) return;
-    const cs = getComputedStyle(m);
-    const avail = m.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (!page || !c) return;
+    const cs = getComputedStyle(page);
+    const avail = page.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
     const fits = (f: number) => {
       c.style.fontSize = slideFont(SCALES[scaleIdx] * f);
       return c.offsetHeight <= avail;
@@ -366,13 +477,69 @@ function PresentationView({
     setFit(best);
   }, [index, scaleIdx, viewport, tick]);
 
+  /** One page's content (the open page, or the one turning away). */
+  const renderPage = (i: number, live: boolean) => {
+    const s = slides[i];
+    const noop = () => {};
+    if (s.kind === "overview") {
+      return (
+        <OverviewPage
+          student={student}
+          assessment={assessment}
+          scoreLabel={scoreLabel}
+          scoreMark={scoreMark}
+          vac={vac}
+          vacRecorded={vacRecorded}
+          counts={counts}
+          areaCount={areas.length}
+          concerns={concerns}
+          onJump={live ? (l) => go(l.slide, l.row) : noop}
+          onSeeAll={live ? () => go(last) : noop}
+          onStart={live ? () => go(1) : noop}
+          comments={comments}
+          facts={facts}
+        />
+      );
+    }
+    if (s.kind === "section") {
+      const n = areas.findIndex((a) => a.slide === i) + 1;
+      return <SectionPage slide={s} number={n} of={areas.length} student={student} spot={live ? spot : null} onSpot={live ? setSpot : noop} />;
+    }
+    return (
+      <SummaryPage
+        located={located}
+        counts={counts}
+        areas={areas}
+        score={assessment.final_score ?? 0}
+        scoreLabel={scoreLabel}
+        scoreMark={scoreMark}
+        vacScore={vacRecorded ? assessment.vac_total_score : null}
+        vacLabel={vacRecorded ? VAC_TIER_LABELS[vac.tier!] : null}
+        vacMark={vacRecorded ? VAC_MARK[vac.tier!] : ""}
+        onJump={live ? (l) => go(l.slide, l.row) : noop}
+        onArea={live ? (k) => go(k) : noop}
+        comments={comments}
+        facts={facts}
+      />
+    );
+  };
+
+  const slide = slides[index];
+  const sheet = "absolute inset-x-[2.5vw] inset-y-[2vh] rounded-[4px] sm:inset-x-[4.5vw]";
+  const pagePadding = "pl-[4.4rem] pr-[2.5rem] pt-[1.6rem] pb-[2rem] sm:pr-[3.5rem]";
+
   const view = (
     <div
       ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label={`Social form presentation — ${student.name}`}
-      className="fixed inset-0 z-[200] flex flex-col overflow-hidden bg-slate-50 text-foreground dark:bg-background"
+      className={cn("fixed inset-0 z-[200] flex flex-col overflow-hidden", bodyFont.variable, titleFont.variable)}
+      style={{
+        fontFamily: "var(--font-body), system-ui, sans-serif",
+        color: INK,
+        background: "radial-gradient(ellipse at 50% 40%, #efe7d6 0%, #e2d6bd 60%, #d3c4a5 100%)",
+      }}
       onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
       onTouchEnd={(e) => {
         if (touchX.current == null) return;
@@ -381,50 +548,42 @@ function PresentationView({
         touchX.current = null;
       }}
     >
-      {/* Soft background shapes */}
-      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-40 -left-32 size-[34rem] rounded-full bg-primary/[0.07] blur-3xl" />
-        <div className="absolute -right-40 -bottom-48 size-[38rem] rounded-full bg-sky-400/[0.08] blur-3xl" />
-        <div
-          className="absolute inset-0 opacity-[0.35] dark:opacity-[0.12]"
-          style={{ backgroundImage: "radial-gradient(circle at 1px 1px, rgb(148 163 184 / 0.35) 1px, transparent 0)", backgroundSize: "28px 28px" }}
-        />
-      </div>
+      <style>{BOOK_CSS}</style>
 
       {/* Top bar */}
-      <header className="relative z-10 flex items-center gap-3 border-b bg-background/85 px-4 py-2.5 backdrop-blur sm:px-6">
-        <StudentAvatar photoPath={student.photoPath} initials={student.initials} size="size-10" className="ring-2 ring-primary/15" />
+      <header className="relative z-10 flex items-center gap-3 border-b border-dashed border-[#bfae8b] bg-[#f6efdf]/90 px-4 py-2 backdrop-blur sm:px-6">
+        <StudentAvatar photoPath={student.photoPath} initials={student.initials} size="size-10" className="shadow ring-2 ring-white" />
         <div className="min-w-0 leading-tight">
-          <p className="truncate font-semibold">{student.name}</p>
-          <p className="truncate text-xs text-muted-foreground">
+          <Title className="block truncate text-[1.6rem]">{student.name}</Title>
+          <p className="truncate text-xs" style={{ color: INK_SOFT }}>
             Home visit #{assessment.visit_number}
             {assessment.visit_date ? ` · ${assessment.visit_date}` : ""}
             {assessment.visitor_name ? ` · by ${assessment.visitor_name}` : ""}
           </p>
         </div>
-        {/* Where we are */}
-        <div className="mx-auto hidden min-w-0 items-center gap-2 rounded-full border bg-background px-3 py-1 text-sm shadow-sm lg:flex">
-          <slide.icon className="size-4 text-primary" />
-          <span className="truncate font-medium">{slide.title}</span>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {index + 1} / {slides.length}
+        <div className="mx-auto hidden min-w-0 items-center gap-2 lg:flex">
+          <slide.icon className="size-4" />
+          <Title className="truncate text-[1.45rem]">{slide.title}</Title>
+          <span className="text-xs tabular-nums" style={{ color: INK_SOFT }}>
+            page {index + 1} of {slides.length}
           </span>
         </div>
-        <div className="ml-auto hidden items-center gap-2 md:flex lg:ml-0">
-          <span className={cn("rounded-full px-3 py-1 text-sm font-medium", scoreClass)}>
-            {assessment.final_score} pts · {scoreLabel}
+        <div className="ml-auto hidden items-center gap-3 md:flex lg:ml-0">
+          <span className="text-sm font-bold">
+            {assessment.final_score} pts · <Mark color={scoreMark}>{scoreLabel}</Mark>
           </span>
           {concerns.length > 0 && (
-            <span className={cn("inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium", NEED.high.pill)}>
-              <AlertTriangle className="size-3.5" /> {concerns.length} concern{concerns.length === 1 ? "" : "s"}
+            <span className="text-sm font-bold" style={{ color: NEED.high.ink }}>
+              <AlertTriangle className="mr-1 inline size-3.5 align-[-2px]" />
+              {concerns.length} concern{concerns.length === 1 ? "" : "s"}
             </span>
           )}
         </div>
-        <div className="flex items-center rounded-lg border bg-background max-md:ml-auto">
+        <div className="flex items-center rounded-lg border border-[#cdbd9a] bg-white/60 max-md:ml-auto">
           <Button variant="ghost" size="icon-sm" onClick={() => setScaleIdx((s) => Math.max(0, s - 1))} disabled={scaleIdx === 0} aria-label="Smaller text">
             <Minus />
           </Button>
-          <span className="px-1 text-xs text-muted-foreground select-none">A</span>
+          <span className="px-1 text-xs select-none">A</span>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -440,134 +599,86 @@ function PresentationView({
         </Button>
       </header>
 
-      {/* Step progress: one segment per slide */}
-      <div className="relative z-10 flex gap-1 bg-background/60 px-4 py-1.5 sm:px-6" aria-hidden>
-        {slides.map((s, i) => (
-          <div key={s.title} className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-            <div className={cn("h-full rounded-full bg-primary transition-transform duration-500 ease-out", i <= index ? "scale-x-100" : "scale-x-0")} style={{ transformOrigin: "left" }} />
-          </div>
-        ))}
-      </div>
+      {/* The book */}
+      <main className="relative min-h-0 flex-1 [perspective:2400px]" onClick={() => spot != null && setSpot(null)}>
+        {/* Pages underneath */}
+        <div aria-hidden className={cn(sheet, "translate-x-[7px] translate-y-[7px]")} style={{ ...PAPER_STYLE, backgroundImage: "none", backgroundColor: "#f1e9d6" }} />
+        <div aria-hidden className={cn(sheet, "translate-x-[3.5px] translate-y-[3.5px]")} style={{ ...PAPER_STYLE, backgroundImage: "none", backgroundColor: "#f8f1e1" }} />
 
-      {/* Slide */}
-      <main
-        ref={mainRef}
-        className="relative z-[1] flex min-h-0 flex-1 items-center gap-[2vw] overflow-y-auto px-4 py-5 sm:px-20"
-        onClick={() => spot != null && setSpot(null)}
-      >
-        {/* The student's face on every section slide (the overview shows it large; the summary needs the width). */}
-        {slide.kind === "section" && (
-          <aside className="hidden w-[clamp(150px,13vw,240px)] shrink-0 self-center lg:block" aria-label="Student">
-            <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
-              <StudentAvatar
-                photoPath={student.photoPath}
-                initials={student.initials}
-                shape="square"
-                size="w-full aspect-[4/5]"
-                displayWidth={320}
-                className="rounded-none text-[2.5rem] font-medium"
-                zoomable
-                alt={student.name}
-              />
-              <div className="space-y-1.5 p-3 text-center">
-                <p className="text-[clamp(14px,1.05vw,18px)] leading-tight font-semibold">{student.name}</p>
-                {student.code && <p className="font-mono text-xs text-muted-foreground">{student.code}</p>}
-                <p className={cn("inline-block rounded-full px-2.5 py-0.5 text-xs font-medium", scoreClass)}>
-                  {assessment.final_score} pts · {scoreLabel}
-                </p>
+        {/* The open page */}
+        <article className={sheet} style={PAPER_STYLE}>
+          <div ref={pageRef} className={cn("absolute inset-0 flex overflow-y-auto", pagePadding)}>
+            <div key={index} ref={contentRef} className="m-auto w-full min-w-0" style={{ fontSize: slideFont(SCALES[scaleIdx] * fit) }}>
+              {renderPage(index, true)}
+            </div>
+          </div>
+          {/* Shadow of the page turning over it */}
+          {turn && (
+            <div
+              key={`shade-${turn.key}`}
+              className="pn-shade"
+              style={{
+                background: `linear-gradient(${turn.dir === 1 ? 90 : 270}deg, rgba(40,25,5,0.28), rgba(40,25,5,0.06) 45%, transparent 75%)`,
+              }}
+            />
+          )}
+          <PageNumber n={index + 1} />
+        </article>
+
+        {/* The page turning away */}
+        {turn && (
+          <article
+            key={turn.key}
+            aria-hidden
+            inert
+            className={cn(sheet, "pn-turn", turn.dir === 1 ? "pn-turn-fwd" : "pn-turn-back")}
+            style={PAPER_STYLE}
+            onAnimationEnd={(e) => e.target === e.currentTarget && setTurn((cur) => (cur?.key === turn.key ? null : cur))}
+          >
+            <div className={cn("absolute inset-0 flex overflow-hidden", pagePadding)}>
+              <div className="m-auto w-full min-w-0" style={{ fontSize: turn.font }}>
+                <AnimateContext.Provider value={false}>{renderPage(turn.slide, false)}</AnimateContext.Provider>
               </div>
             </div>
-          </aside>
+            <div
+              className="pn-gloss"
+              style={{
+                background: `linear-gradient(${turn.dir === 1 ? 270 : 90}deg, rgba(40,25,5,0.32), rgba(255,255,255,0.15) 40%, transparent 70%)`,
+              }}
+            />
+            <PageNumber n={turn.slide + 1} />
+          </article>
         )}
-        <div
-          key={index}
-          ref={contentRef}
-          className={cn(
-            "m-auto w-full min-w-0 motion-safe:animate-in motion-safe:fade-in",
-            dir === 1 ? "motion-safe:slide-in-from-right-8" : "motion-safe:slide-in-from-left-8",
-            slide.kind === "summary" ? "max-w-[100rem]" : "max-w-6xl",
-          )}
-          // The summary gets the full width; other slides stay at a readable line length.
-          // No font-size transition: the fit search must measure each size immediately.
-          style={{ fontSize: slideFont(SCALES[scaleIdx] * fit), transition: "none", animationDuration: "500ms" }}
-        >
-          {slide.kind === "overview" && (
-            <OverviewSlide
-              student={student}
-              assessment={assessment}
-              failed={failed}
-              scoreLabel={scoreLabel}
-              scoreClass={scoreClass}
-              vac={vac}
-              vacRecorded={vacRecorded}
-              counts={counts}
-              areaCount={areas.length}
-              concerns={concerns}
-              onJump={(l) => go(l.slide, l.row)}
-              onSeeAll={() => go(last)}
-              onStart={() => go(1)}
-              comments={comments}
-              facts={facts}
-            />
-          )}
-          {slide.kind === "section" && <SectionSlideView slide={slide} number={sectionNo} of={areas.length} spot={spot} onSpot={setSpot} />}
-          {slide.kind === "summary" && (
-            <SummarySlide
-              located={located}
-              counts={counts}
-              areas={areas}
-              score={assessment.final_score ?? 0}
-              scoreLabel={scoreLabel}
-              scoreClass={scoreClass}
-              vacScore={vacRecorded ? assessment.vac_total_score : null}
-              vacLabel={vacRecorded ? VAC_TIER_LABELS[vac.tier!] : null}
-              vacClass={vacRecorded ? VAC_TIER_BADGE_CLASSES[vac.tier!] : ""}
-              onJump={(l) => go(l.slide, l.row)}
-              onArea={(i) => go(i)}
-              comments={comments}
-              facts={facts}
-            />
-          )}
-        </div>
 
         <SideArrow side="left" disabled={index === 0} onClick={() => go(index - 1)} />
         <SideArrow side="right" disabled={index === last} onClick={() => go(index + 1)} />
       </main>
 
-      {/* Section navigator */}
-      <footer className="relative z-10 flex items-center gap-2 border-t bg-background/85 px-3 py-2 backdrop-blur sm:px-6">
-        <Button variant="outline" size="sm" onClick={() => go(index - 1)} disabled={index === 0} className="sm:hidden" aria-label="Previous">
+      {/* Bookmarks */}
+      <footer className="relative z-10 flex items-center gap-2 border-t border-dashed border-[#bfae8b] bg-[#f6efdf]/90 px-3 py-1.5 backdrop-blur sm:px-6">
+        <Button variant="outline" size="sm" onClick={() => go(index - 1)} disabled={index === 0} className="sm:hidden" aria-label="Previous page">
           <ChevronLeft />
         </Button>
-        <nav ref={navRef} className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]" aria-label="Sections">
+        <nav ref={navRef} className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]" aria-label="Pages">
           {slides.map((s, i) => {
             const count = s.kind === "section" ? s.rows.filter((r) => r.need === "high").length : 0;
-            const done = i < index;
+            const current = i === index;
             return (
               <button
                 key={s.title}
                 type="button"
                 onClick={() => go(i)}
-                aria-current={i === index ? "step" : undefined}
+                aria-current={current ? "step" : undefined}
                 className={cn(
-                  "flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-all duration-200",
-                  i === index
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : done
-                      ? "text-foreground hover:bg-muted"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  "flex shrink-0 items-center gap-1.5 px-3 py-1 text-sm whitespace-nowrap transition-[background-color,transform] duration-200",
+                  current ? "-translate-y-0.5 bg-white font-bold shadow-sm" : "hover:bg-white/60",
                 )}
+                style={{ borderRadius: HAND_SMALL, color: current ? INK : INK_SOFT }}
               >
-                {done ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <s.icon className="size-3.5" />}
+                {i < index ? <CheckCircle2 className="size-3.5" style={{ color: NEED.low.ink }} /> : <s.icon className="size-3.5" />}
                 {s.title}
                 {count > 0 && (
-                  <span
-                    className={cn(
-                      "flex size-4 items-center justify-center rounded-full text-[10px] font-semibold",
-                      i === index ? "bg-primary-foreground text-primary" : "bg-rose-500 text-white",
-                    )}
-                    aria-label={`${count} concerns`}
-                  >
+                  <span className="flex size-4 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: NEED.high.ink }} aria-label={`${count} concerns`}>
                     {count}
                   </span>
                 )}
@@ -575,13 +686,10 @@ function PresentationView({
             );
           })}
         </nav>
-        <span className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground xl:flex">
-          <Keyboard className="size-3.5" /> ← → to move · Esc to close
+        <span className="hidden shrink-0 items-center gap-1.5 text-xs xl:flex" style={{ color: INK_SOFT }}>
+          <Keyboard className="size-3.5" /> ← → turn the page · Esc to close
         </span>
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {index + 1} / {slides.length}
-        </span>
-        <Button variant="outline" size="sm" onClick={() => go(index + 1)} disabled={index === last} className="sm:hidden" aria-label="Next">
+        <Button variant="outline" size="sm" onClick={() => go(index + 1)} disabled={index === last} className="sm:hidden" aria-label="Next page">
           <ChevronRight />
         </Button>
       </footer>
@@ -589,6 +697,14 @@ function PresentationView({
   );
 
   return createPortal(view, document.body);
+}
+
+function PageNumber({ n }: { n: number }) {
+  return (
+    <span className="pointer-events-none absolute right-[1.4rem] bottom-[0.5rem] text-lg" style={{ color: INK_SOFT, fontFamily: "var(--font-title)" }}>
+      — {n} —
+    </span>
+  );
 }
 
 function SideArrow({ side, disabled, onClick }: { side: "left" | "right"; disabled: boolean; onClick: () => void }) {
@@ -601,76 +717,60 @@ function SideArrow({ side, disabled, onClick }: { side: "left" | "right"; disabl
         onClick();
       }}
       disabled={disabled}
-      aria-label={side === "left" ? "Previous" : "Next"}
+      aria-label={side === "left" ? "Previous page" : "Next page"}
       className={cn(
-        "fixed top-1/2 z-20 hidden -translate-y-1/2 rounded-full border bg-background/90 p-3 text-muted-foreground shadow-md backdrop-blur transition hover:scale-110 hover:border-primary/40 hover:text-primary disabled:pointer-events-none disabled:opacity-0 sm:block",
-        side === "left" ? "left-3" : "right-3",
+        "absolute top-1/2 z-20 hidden -translate-y-1/2 rounded-full border border-[#cdbd9a] bg-[#fffaf0] p-2.5 shadow-md transition-[transform,opacity] hover:scale-110 disabled:pointer-events-none disabled:opacity-0 sm:block",
+        side === "left" ? "left-[0.6vw]" : "right-[0.6vw]",
       )}
+      style={{ color: INK }}
     >
       <Icon className="size-6" />
     </button>
   );
 }
 
-function NeedPill({ need, className }: { need: Need; className?: string }) {
-  const n = NEED[need];
+/** Page heading: small kicker, icon and handwritten title with a wavy underline. */
+function PageTitle({ icon: Icon, title, kicker, right }: { icon: LucideIcon; title: string; kicker?: string; right?: ReactNode }) {
   return (
-    <span className={cn("inline-flex shrink-0 items-center gap-[0.3em] rounded-full px-[0.55em] py-[0.15em] text-[0.72em] font-medium", n.pill, className)}>
-      <n.icon className="size-[1.05em]" />
-      {n.label}
-    </span>
-  );
-}
-
-/** Icon in a soft gradient tile — the deck's "illustration" for each section. */
-function IconBadge({ icon: Icon, className, gradient = "from-primary to-sky-600" }: { icon: LucideIcon; className?: string; gradient?: string }) {
-  return (
-    <span className={cn("flex shrink-0 items-center justify-center rounded-[0.6em] bg-gradient-to-br text-white shadow-sm", gradient, className)}>
-      <Icon className="size-[55%]" />
-    </span>
-  );
-}
-
-function SlideTitle({ icon, title, kicker, right }: { icon: LucideIcon; title: string; kicker?: string; right?: ReactNode }) {
-  return (
-    <Reveal className="mb-[1.1em] flex flex-wrap items-end justify-between gap-[0.8em]">
-      <div className="flex items-center gap-[0.75em]">
-        <IconBadge icon={icon} className="size-[2.6em]" />
-        <div>
-          {kicker && <p className="text-[0.75em] font-medium tracking-wider text-muted-foreground uppercase">{kicker}</p>}
-          <h2 className="text-[1.6em] leading-tight font-semibold tracking-tight">{title}</h2>
-        </div>
+    <Reveal className="mb-[1em] flex flex-wrap items-end justify-between gap-[0.8em]">
+      <div>
+        {kicker && (
+          <p className="text-[0.85em]" style={{ color: INK_SOFT }}>
+            {kicker}
+          </p>
+        )}
+        <h2 className="inline-flex items-center gap-[0.35em]">
+          <Icon className="size-[1.4em]" strokeWidth={2} />
+          <Title className="text-[2.6em]">{title}</Title>
+        </h2>
+        <Squiggle className="mt-[0.1em] w-[60%]" color="#c2410c" />
       </div>
       {right}
     </Reveal>
   );
 }
 
-/** Concerns / to watch / strengths on one bar (grows in), with counts. */
+/** Concerns / to watch / strengths tallied on a hand-drawn bar. */
 function NeedBalance({ counts, className }: { counts: Record<Need, number>; className?: string }) {
   const entered = useEntered();
   const total = counts.high + counts.medium + counts.low;
   if (!total) return null;
   return (
     <div className={cn("min-w-[16em]", className)}>
-      <div className="flex h-[0.6em] gap-[2px] overflow-hidden rounded-full bg-muted">
+      <div className="flex h-[0.75em] overflow-hidden border-[1.5px] bg-white/60" style={{ borderColor: INK, borderRadius: HAND_SMALL }}>
         {NEEDS.map((n) =>
           counts[n] ? (
-            <div
-              key={n}
-              className={cn("h-full transition-[width] duration-700 ease-out", NEED[n].bar)}
-              style={{ width: entered ? `${(counts[n] / total) * 100}%` : "0%" }}
-            />
+            <div key={n} className="h-full transition-[width] duration-700 ease-out" style={{ width: entered ? `${(counts[n] / total) * 100}%` : "0%", background: NEED[n].bar }} />
           ) : null,
         )}
       </div>
-      <div className="mt-[0.4em] flex flex-wrap gap-x-[1em] gap-y-[0.2em] text-[0.8em]">
+      <div className="mt-[0.3em] flex flex-wrap gap-x-[1em] gap-y-[0.1em] text-[0.88em]">
         {NEEDS.map((n) => {
           const N = NEED[n];
           return (
-            <span key={n} className="inline-flex items-center gap-[0.3em] text-muted-foreground">
-              <N.icon className={cn("size-[1em]", N.text)} />
-              <span className="font-semibold text-foreground tabular-nums">{counts[n]}</span> {N.plural.toLowerCase()}
+            <span key={n} className="inline-flex items-center gap-[0.3em]">
+              <N.icon className="size-[1em]" style={{ color: N.ink }} strokeWidth={2.4} />
+              <span className="font-bold">{counts[n]}</span> {N.plural.toLowerCase()}
             </span>
           );
         })}
@@ -679,88 +779,7 @@ function NeedBalance({ counts, className }: { counts: Record<Need, number>; clas
   );
 }
 
-/** Section slide: one card per answer, colour-coded by need; click to spotlight. */
-function SectionSlideView({ slide, number, of, spot, onSpot }: { slide: SectionSlide; number: number; of: number; spot: number | null; onSpot: (i: number | null) => void }) {
-  const counts = { high: 0, medium: 0, low: 0 };
-  for (const r of slide.rows) if (r.need) counts[r.need] += 1;
-  const many = slide.rows.length > 6;
-
-  return (
-    <section>
-      <SlideTitle
-        icon={slide.icon}
-        title={slide.title}
-        kicker={`Section ${number} of ${of}`}
-        right={
-          <div className="flex flex-col items-end gap-[0.5em]">
-            {slide.badge}
-            <NeedBalance counts={counts} />
-          </div>
-        }
-      />
-      <div className={cn("grid", many ? "gap-[0.65em] md:grid-cols-2 xl:grid-cols-3" : "gap-[0.8em] md:grid-cols-2")}>
-        {slide.rows.map((r, i) => {
-          const n = r.need ? NEED[r.need] : null;
-          const long = r.value.length + (r.note?.length ?? 0) > 60;
-          const active = spot === i;
-          const dimmed = spot != null && !active;
-          const Icon = n?.icon ?? Info;
-          return (
-            <Reveal key={r.label} i={i + 1} className={cn(long && "md:col-span-2")}>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSpot(active ? null : i);
-                }}
-                aria-pressed={active}
-                className={cn(
-                  "group relative flex h-full w-full items-start gap-[0.75em] overflow-hidden rounded-xl border bg-card text-left shadow-sm transition-[transform,box-shadow,opacity,filter] duration-300 hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                  many ? "p-[0.75em]" : "p-[0.95em]",
-                  n?.tile,
-                  active && "relative z-10 scale-[1.03] shadow-xl ring-2 ring-primary",
-                  dimmed && "opacity-30 saturate-50",
-                )}
-              >
-                <span className={cn("flex size-[2em] shrink-0 items-center justify-center rounded-full", n ? n.dot : "bg-muted text-muted-foreground")}>
-                  <Icon className="size-[1.05em]" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-start justify-between gap-[0.6em]">
-                    <span className="text-[0.75em] font-medium tracking-wide text-muted-foreground uppercase">{r.label}</span>
-                    {r.need && <NeedPill need={r.need} />}
-                  </span>
-                  <span
-                    className={cn(
-                      "mt-[0.15em] block leading-snug",
-                      r.noteOnly ? "font-normal italic" : "font-semibold",
-                      active ? "text-[1.45em]" : many ? "text-[1.05em]" : "text-[1.15em]",
-                    )}
-                  >
-                    {r.value}
-                  </span>
-                  {r.note && (
-                    <span className={cn("mt-[0.45em] flex gap-[0.4em] border-t border-current/10 pt-[0.45em] leading-snug text-muted-foreground italic", active ? "text-[1.1em]" : "text-[0.88em]")}>
-                      <Quote className="mt-[0.18em] size-[0.9em] shrink-0" aria-label="Visitor's note" />
-                      {r.note}
-                    </span>
-                  )}
-                </span>
-              </button>
-            </Reveal>
-          );
-        })}
-      </div>
-      <Reveal i={slide.rows.length + 2}>
-        <p className="mt-[1.1em] flex items-center justify-center gap-[0.4em] text-[0.8em] text-muted-foreground">
-          <MousePointerClick className="size-[1.1em]" /> Click a card to spotlight it for discussion
-        </p>
-      </Reveal>
-    </section>
-  );
-}
-
-/** Horizontal scale with labelled bands and a marker that slides to the value. */
+/** A hand-drawn scale with a pencil arrow that slides to the value. */
 function Gauge({
   value,
   min,
@@ -771,8 +790,7 @@ function Gauge({
   value: number;
   min: number;
   max: number;
-  bands: { to: number; label: string; className: string }[];
-  /** Words under the two ends, e.g. ["Poorer", "Better off"]. */
+  bands: { to: number; label: string; color: string }[];
   ends?: [string, string];
 }) {
   const entered = useEntered();
@@ -783,22 +801,21 @@ function Gauge({
   });
   const left = `${((Math.min(Math.max(value, min), max) - min) / span) * 100}%`;
   return (
-    <div className="pt-[2.2em]">
+    <div className="pt-[2.1em]">
       <div className="relative">
-        <div className="flex h-[0.75em] gap-[2px] overflow-hidden rounded-full">
+        <div className="flex h-[0.8em] overflow-hidden border-[1.5px]" style={{ borderColor: INK, borderRadius: HAND_SMALL }}>
           {segments.map((s) => (
-            <div key={s.label} className={s.className} style={{ width: `${s.width}%` }} />
+            <div key={s.label} style={{ width: `${s.width}%`, background: s.color }} />
           ))}
         </div>
-        <div
-          className="absolute -top-[2.2em] -translate-x-1/2 text-center transition-[left] duration-1000 ease-[cubic-bezier(.22,1,.36,1)]"
-          style={{ left: entered ? left : "0%" }}
-        >
-          <span className="rounded-md bg-foreground px-[0.5em] py-[0.15em] text-[0.85em] font-semibold whitespace-nowrap text-background shadow">{value}</span>
-          <div className="mx-auto h-[1.35em] w-[2px] bg-foreground" />
+        <div className="absolute -top-[2.1em] -translate-x-1/2 text-center transition-[left] duration-1000 ease-[cubic-bezier(.22,1,.36,1)]" style={{ left: entered ? left : "0%" }}>
+          <span className="block text-[1em] leading-none font-bold">{value}</span>
+          <svg viewBox="0 0 12 14" className="mx-auto h-[1em] w-[0.8em]" aria-hidden>
+            <path d="M6 1 L6 12 M2 8 L6 12.5 L10 8" stroke={INK} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </div>
       </div>
-      <div className="mt-[0.4em] flex text-[0.72em] text-muted-foreground">
+      <div className="mt-[0.3em] flex text-[0.78em]" style={{ color: INK_SOFT }}>
         {segments.map((s) => (
           <span key={s.label} className="truncate text-center" style={{ width: `${s.width}%` }}>
             {s.label}
@@ -806,7 +823,7 @@ function Gauge({
         ))}
       </div>
       {ends && (
-        <div className="mt-[0.15em] flex justify-between text-[0.68em] text-muted-foreground/80">
+        <div className="flex justify-between text-[0.72em]" style={{ color: INK_SOFT }}>
           <span>← {ends[0]}</span>
           <span>{ends[1]} →</span>
         </div>
@@ -815,24 +832,29 @@ function Gauge({
   );
 }
 
-function ScoreCard({ title, icon, children, i }: { title: string; icon: LucideIcon; children: ReactNode; i: number }) {
-  const Icon = icon;
+/** A hand-drawn box. */
+function Box({ children, className, style, i = 0 }: { children: ReactNode; className?: string; style?: CSSProperties; i?: number }) {
   return (
-    <Reveal i={i} className="rounded-2xl border bg-card p-[1.1em] shadow-sm transition-shadow hover:shadow-md">
-      <p className="flex items-center gap-[0.4em] text-[0.75em] font-medium tracking-wide text-muted-foreground uppercase">
-        <Icon className="size-[1.15em] text-primary" /> {title}
-      </p>
+    <Reveal i={i} className={cn("border-2 bg-white/55 p-[0.9em]", className)} style={{ borderColor: `${INK}cc`, borderRadius: HAND, ...style }}>
       {children}
     </Reveal>
   );
 }
 
-function OverviewSlide({
+/** A score written large and circled in red pen. */
+function CircledScore({ value, shape }: { value: number; shape: string }) {
+  return (
+    <span className="inline-flex min-w-[2em] items-center justify-center border-2 px-[0.35em] text-[2.4em] leading-[1.15] font-bold" style={{ borderColor: "#c2410c", borderRadius: shape }}>
+      <CountUp value={value} />
+    </span>
+  );
+}
+
+function OverviewPage({
   student,
   assessment,
-  failed,
   scoreLabel,
-  scoreClass,
+  scoreMark,
   vac,
   vacRecorded,
   counts,
@@ -846,9 +868,8 @@ function OverviewSlide({
 }: {
   student: PresentationStudent;
   assessment: SocialAssessmentRow;
-  failed: boolean;
   scoreLabel: string;
-  scoreClass: string;
+  scoreMark: string;
   vac: ReturnType<typeof buildVac>;
   vacRecorded: boolean;
   counts: Record<Need, number>;
@@ -861,264 +882,328 @@ function OverviewSlide({
   facts: { label: string; value: string }[];
 }) {
   const score = assessment.final_score ?? 0;
-  const tone = VERDICT_TONE[failed ? "failed" : ((assessment.category as SocialFormCategory) ?? "medium")] ?? VERDICT_TONE.medium;
-  const shownConcerns = concerns.slice(0, 6);
-
+  const shown = concerns.slice(0, 6);
   return (
-    <div className="grid items-start gap-[1.2em] lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
+    <div className="grid items-start gap-[1.6em] lg:grid-cols-[minmax(0,3.6fr)_minmax(0,8fr)]">
       {/* Who */}
-      <Reveal className="flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm">
-        <div className="relative">
-          <StudentAvatar
-            photoPath={student.photoPath}
-            initials={student.initials}
-            shape="square"
-            size="w-full aspect-[4/5] max-h-[40vh]"
-            displayWidth={520}
-            className="rounded-none text-[3.5em] font-medium"
-            zoomable
-            alt={student.name}
-          />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-[1em] pt-[3em] pb-[0.8em] text-white">
-            <h2 className="text-[1.55em] leading-tight font-semibold tracking-tight drop-shadow">{student.name}</h2>
-            {student.code && <p className="font-mono text-[0.82em] text-white/80">{student.code}</p>}
-          </div>
-        </div>
-        <div className="space-y-[0.7em] p-[1em]">
-          {student.facts.length > 0 && (
-            <div className="flex flex-wrap gap-[0.4em]">
+      <div className="space-y-[1.1em]">
+        <Reveal>
+          <Polaroid student={student} size="w-full aspect-[4/5] max-h-[36vh]" />
+        </Reveal>
+        {student.facts.length > 0 && (
+          <Reveal i={1}>
+            <ul className="space-y-[0.15em]">
               {student.facts.map((f) => {
                 const Icon = FACT_ICON[f.kind];
                 return (
-                  <span key={f.kind} className="inline-flex items-center gap-[0.35em] rounded-full border bg-muted/40 px-[0.65em] py-[0.2em] text-[0.82em]">
-                    <Icon className="size-[1em] text-primary" />
-                    {f.value}
-                  </span>
+                  <li key={f.kind} className="flex items-center gap-[0.5em]">
+                    <Icon className="size-[1em] shrink-0" strokeWidth={2} /> {f.value}
+                  </li>
                 );
               })}
-            </div>
-          )}
-          {(comments || facts.length > 0) && (
-            <div className="border-t pt-[0.7em]">
-              <p className="flex items-center gap-[0.4em] text-[0.72em] font-medium tracking-wide text-muted-foreground uppercase">
-                <Quote className="size-[1.1em] text-primary" /> Home visitor&apos;s comment
+            </ul>
+          </Reveal>
+        )}
+        {(comments || facts.length > 0) && (
+          <Reveal i={2}>
+            <Sticky color="#fff3a6" tilt={1.2}>
+              <p className="flex items-center gap-[0.35em] text-[0.82em] font-bold" style={{ color: INK_SOFT }}>
+                <Quote className="size-[1em]" /> Home visitor&apos;s note
               </p>
-              <p className={cn("mt-[0.25em] line-clamp-4 text-[0.95em] leading-snug whitespace-pre-line", !comments && "text-muted-foreground italic")}>
+              <p className={cn("mt-[0.2em] line-clamp-4 text-[1.05em] leading-snug whitespace-pre-line", !comments && "italic opacity-70")}>
                 {comments ?? "No overall comment was written."}
               </p>
               {facts.length > 0 && (
-                <dl className="mt-[0.5em] flex flex-wrap gap-x-[1em] gap-y-[0.2em] text-[0.8em]">
-                  {facts.map((f) => (
-                    <div key={f.label} className="flex gap-[0.3em]">
-                      <dt className="text-muted-foreground">{f.label}:</dt>
-                      <dd className="font-medium">{f.value}</dd>
-                    </div>
+                <p className="mt-[0.4em] text-[0.82em]">
+                  {facts.map((f, k) => (
+                    <span key={f.label}>
+                      {k > 0 && " · "}
+                      {f.label}: <b>{f.value}</b>
+                    </span>
                   ))}
-                </dl>
+                </p>
               )}
-            </div>
-          )}
-        </div>
-      </Reveal>
+            </Sticky>
+          </Reveal>
+        )}
+      </div>
 
       {/* At a glance */}
-      <div className="space-y-[1em]">
-        {/* Verdict */}
-        <Reveal i={1} className={cn("relative overflow-hidden rounded-2xl border bg-card p-[1.2em] shadow-sm", tone.ring)}>
-          <div aria-hidden className={cn("absolute -top-[4em] -right-[3em] size-[12em] rounded-full blur-2xl", tone.glow)} />
-          <div className="relative flex flex-wrap items-center gap-[1em]">
-            <IconBadge icon={failed ? ClipboardX : House} gradient={tone.icon} className="size-[3.4em] rounded-2xl" />
-            <div className="min-w-0 flex-1">
-              <p className="text-[0.75em] font-medium tracking-wider text-muted-foreground uppercase">Home visit result</p>
-              <p className="text-[1.55em] leading-tight font-semibold tracking-tight">{scoreLabel}</p>
-              <p className="mt-[0.2em] text-[0.88em] text-muted-foreground">
-                {counts.high + counts.medium + counts.low > 0
-                  ? `${counts.high} concern${counts.high === 1 ? "" : "s"}, ${counts.medium} to watch and ${counts.low} strength${counts.low === 1 ? "" : "s"} across ${areaCount} area${areaCount === 1 ? "" : "s"}.`
-                  : `${areaCount} area${areaCount === 1 ? "" : "s"} recorded.`}
-              </p>
-            </div>
-            <Button size="sm" className="shrink-0" onClick={(e) => (e.stopPropagation(), onStart())}>
-              Start walkthrough <ChevronRight />
-            </Button>
+      <div className="space-y-[1.1em]">
+        <Reveal i={1} className="flex flex-wrap items-end justify-between gap-[1em]">
+          <div>
+            <p className="text-[0.85em]" style={{ color: INK_SOFT }}>
+              Home visit #{assessment.visit_number}
+              {assessment.visit_date ? ` · ${assessment.visit_date}` : ""}
+              {assessment.visitor_name ? ` · by ${assessment.visitor_name}` : ""}
+            </p>
+            <h2>
+              <Title className="text-[3em]">
+                Result: <Mark color={scoreMark}>{scoreLabel}</Mark>
+              </Title>
+            </h2>
+            <p className="mt-[0.25em]">
+              {counts.high + counts.medium + counts.low > 0
+                ? `${counts.high} concern${counts.high === 1 ? "" : "s"}, ${counts.medium} to watch and ${counts.low} strength${counts.low === 1 ? "" : "s"} across ${areaCount} area${areaCount === 1 ? "" : "s"}.`
+                : `${areaCount} area${areaCount === 1 ? "" : "s"} recorded.`}
+            </p>
           </div>
-          <NeedBalance counts={counts} className="relative mt-[0.9em]" />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onStart();
+            }}
+            className="inline-flex items-center gap-[0.3em] border-2 bg-white/70 px-[0.9em] py-[0.25em] font-bold transition-transform hover:-rotate-1 hover:scale-105"
+            style={{ borderColor: INK, borderRadius: HAND_SMALL }}
+          >
+            Turn the page <ChevronRight className="size-[1.1em]" />
+          </button>
+        </Reveal>
+        <Reveal i={2}>
+          <NeedBalance counts={counts} />
         </Reveal>
 
-        <div className="grid gap-[1em] sm:grid-cols-2">
-          <ScoreCard title="Poverty score" icon={House} i={2}>
-            <div className="mt-[0.25em] flex flex-wrap items-baseline gap-[0.5em]">
-              <span className="text-[2.4em] leading-none font-semibold tabular-nums">
-                <CountUp value={score} />
-              </span>
-              <span className="text-[0.85em] text-muted-foreground">/ {POVERTY_MAX}</span>
-              <span className={cn("rounded-full px-[0.7em] py-[0.2em] text-[0.82em] font-medium", scoreClass)}>{scoreLabel}</span>
+        <div className="grid gap-[1.1em] sm:grid-cols-2">
+          <Box i={3}>
+            <p className="flex items-center gap-[0.4em] text-[0.9em] font-bold">
+              <House className="size-[1.1em]" /> Poverty score
+            </p>
+            <div className="mt-[0.2em] flex flex-wrap items-center gap-[0.5em]">
+              <CircledScore value={score} shape="50% 45% 52% 48% / 55% 50% 45% 50%" />
+              <span style={{ color: INK_SOFT }}>/ {POVERTY_MAX}</span>
+              <Mark color={scoreMark} className="font-bold">
+                {scoreLabel}
+              </Mark>
             </div>
-            <p className="mt-[0.3em] text-[0.75em] text-muted-foreground">Lower score = poorer household</p>
+            <p className="mt-[0.25em] text-[0.82em]" style={{ color: INK_SOFT }}>
+              Lower score = poorer household
+            </p>
             <Gauge
               value={score}
               min={0}
               max={POVERTY_MAX}
               ends={["Poorer", "Better off"]}
               bands={[
-                { to: 25, label: "Very poor", className: "bg-emerald-500" },
-                { to: 40, label: "Poor", className: "bg-sky-500" },
-                { to: FAILED_HOME_VISIT_THRESHOLD, label: "Medium", className: "bg-amber-400" },
-                { to: POVERTY_MAX, label: "Fail", className: "bg-rose-400" },
+                { to: 25, label: "Very poor", color: "rgba(74,222,128,0.55)" },
+                { to: 40, label: "Poor", color: "rgba(96,165,250,0.55)" },
+                { to: FAILED_HOME_VISIT_THRESHOLD, label: "Medium", color: "rgba(251,191,36,0.6)" },
+                { to: POVERTY_MAX, label: "Fail", color: "rgba(251,113,133,0.55)" },
               ]}
             />
-          </ScoreCard>
-          <ScoreCard title="Vulnerability checklist" icon={ListChecks} i={3}>
+          </Box>
+          <Box i={4}>
+            <p className="flex items-center gap-[0.4em] text-[0.9em] font-bold">
+              <ListChecks className="size-[1.1em]" /> Vulnerability checklist
+            </p>
             {vacRecorded ? (
               <>
-                <div className="mt-[0.25em] flex flex-wrap items-baseline gap-[0.5em]">
-                  <span className="text-[2.4em] leading-none font-semibold tabular-nums">
-                    <CountUp value={assessment.vac_total_score!} />
-                  </span>
-                  <span className="text-[0.85em] text-muted-foreground">/ 36</span>
-                  <span className={cn("rounded-full px-[0.7em] py-[0.2em] text-[0.82em] font-medium", VAC_TIER_BADGE_CLASSES[vac.tier!])}>
+                <div className="mt-[0.2em] flex flex-wrap items-center gap-[0.5em]">
+                  <CircledScore value={assessment.vac_total_score!} shape="48% 52% 45% 55% / 50% 45% 55% 50%" />
+                  <span style={{ color: INK_SOFT }}>/ 36</span>
+                  <Mark color={VAC_MARK[vac.tier!]} className="font-bold">
                     {VAC_TIER_LABELS[vac.tier!]}
-                  </span>
+                  </Mark>
                 </div>
-                <p className="mt-[0.3em] text-[0.75em] text-muted-foreground">Lower score = more vulnerable</p>
-                {vac.answered < vac.total && (
-                  <p className="mt-[0.3em] flex items-center gap-[0.3em] text-[0.75em] font-medium text-amber-700 dark:text-amber-300">
-                    <AlertCircle className="size-[1em]" /> Only {vac.answered} of {vac.total} items answered — not fully comparable
-                  </p>
-                )}
+                <p className="mt-[0.25em] text-[0.82em]" style={{ color: INK_SOFT }}>
+                  Lower score = more vulnerable
+                  {vac.answered < vac.total && (
+                    <b style={{ color: NEED.medium.ink }}>
+                      {" "}
+                      · only {vac.answered} of {vac.total} answered
+                    </b>
+                  )}
+                </p>
                 <Gauge
                   value={assessment.vac_total_score!}
                   min={12}
                   max={36}
                   ends={["More vulnerable", "Less vulnerable"]}
                   bands={[
-                    { to: 18, label: "High", className: "bg-rose-500" },
-                    { to: 25, label: "Moderate", className: "bg-amber-400" },
-                    { to: 36, label: "Low", className: "bg-emerald-500" },
+                    { to: 18, label: "High", color: "rgba(251,113,133,0.55)" },
+                    { to: 25, label: "Moderate", color: "rgba(251,191,36,0.6)" },
+                    { to: 36, label: "Low", color: "rgba(74,222,128,0.55)" },
                   ]}
                 />
               </>
             ) : (
-              <div className="flex h-[calc(100%-1.2em)] min-h-[7em] flex-col items-center justify-center gap-[0.4em] text-center">
-                <span className="flex size-[2.6em] items-center justify-center rounded-full bg-muted text-muted-foreground">
-                  <ClipboardX className="size-[1.3em]" />
-                </span>
-                <p className="font-medium">Not filled in</p>
-                <p className="text-[0.78em] text-muted-foreground">The checklist was not answered on this visit, so there is no vulnerability score.</p>
+              <div className="flex min-h-[7em] flex-col items-center justify-center gap-[0.3em] text-center">
+                <ClipboardX className="size-[2em]" style={{ color: INK_SOFT }} strokeWidth={1.6} />
+                <Title className="text-[1.8em]">Not filled in</Title>
+                <p className="text-[0.85em]" style={{ color: INK_SOFT }}>
+                  The checklist was not answered on this visit, so there is no vulnerability score.
+                </p>
               </div>
             )}
-          </ScoreCard>
+          </Box>
         </div>
 
-        {/* Key concerns */}
-        <Reveal i={4} className="rounded-2xl border bg-card p-[1.1em] shadow-sm">
-          <div className="mb-[0.7em] flex items-center justify-between gap-2">
-            <p className="flex items-center gap-[0.45em] text-[1em] font-semibold">
-              <span className={cn("flex size-[1.6em] items-center justify-center rounded-full", NEED.high.dot)}>
-                <AlertTriangle className="size-[0.9em]" />
-              </span>
-              Key concerns
-              {concerns.length > 0 && <span className="text-[0.85em] font-normal text-muted-foreground">({concerns.length})</span>}
+        {/* Key concerns as sticky notes */}
+        <Reveal i={5}>
+          <div className="mb-[0.6em] flex items-baseline justify-between gap-2">
+            <p className="flex items-center gap-[0.4em]">
+              <AlertTriangle className="size-[1.2em] self-center" style={{ color: NEED.high.ink }} strokeWidth={2.2} />
+              <Title className="text-[2em]">Key concerns</Title>
+              {concerns.length > 0 && <span style={{ color: INK_SOFT }}>({concerns.length})</span>}
             </p>
-            {concerns.length > 0 && <span className="text-[0.78em] text-muted-foreground">Click one to open it</span>}
+            {concerns.length > 0 && (
+              <span className="text-[0.82em]" style={{ color: INK_SOFT }}>
+                tap a note to open it
+              </span>
+            )}
           </div>
           {concerns.length === 0 ? (
-            <div className="flex items-center gap-[0.8em] rounded-xl bg-emerald-50/70 p-[0.8em] dark:bg-emerald-500/10">
-              <span className="flex size-[2.4em] items-center justify-center rounded-full bg-emerald-500 text-white">
-                <ShieldCheck className="size-[1.2em]" />
-              </span>
+            <Sticky color={NEED.low.note} tilt={-0.8} className="flex items-center gap-[0.7em]">
+              <ShieldCheck className="size-[2em] shrink-0" style={{ color: NEED.low.ink }} />
               <div>
-                <p className="font-medium">No serious concerns recorded</p>
-                <p className="text-[0.82em] text-muted-foreground">None of the answers on this visit were marked as a high need.</p>
+                <p className="font-bold">No serious concerns recorded</p>
+                <p className="text-[0.85em]">None of the answers on this visit were marked as a high need.</p>
               </div>
-            </div>
+            </Sticky>
           ) : (
-            <div className="grid gap-[0.55em] sm:grid-cols-2 xl:grid-cols-3">
-              {shownConcerns.map((c, k) => (
-                <Reveal key={`${c.section}-${c.label}`} i={5 + k}>
+            <div className="grid gap-[0.8em] sm:grid-cols-2 xl:grid-cols-3">
+              {shown.map((c, k) => (
+                <Reveal key={`${c.section}-${c.label}`} i={6 + k}>
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       onJump(c);
                     }}
-                    className={cn(
-                      "group flex h-full w-full items-start gap-[0.6em] rounded-xl border px-[0.65em] py-[0.5em] text-left transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md",
-                      NEED.high.tile,
-                    )}
+                    className="block h-full w-full text-left transition-transform duration-200 hover:scale-[1.04]"
                     title={`${c.section}: ${c.value}`}
                   >
-                    <span className="flex size-[2em] shrink-0 items-center justify-center rounded-lg bg-white text-rose-600 shadow-sm dark:bg-rose-500/20 dark:text-rose-300">
-                      <c.icon className="size-[1.05em]" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold leading-tight">{c.label}</span>
-                      <span className="block truncate text-[0.85em] text-muted-foreground">{c.value}</span>
-                    </span>
-                    <ChevronRight className="mt-[0.4em] size-[1em] shrink-0 text-rose-400 transition-transform group-hover:translate-x-0.5" />
+                    <Sticky color={NEED.high.note} tilt={k % 3 === 0 ? -1.4 : k % 3 === 1 ? 1 : -0.4} className="h-full">
+                      <span className="flex items-start gap-[0.5em]">
+                        <c.icon className="mt-[0.15em] size-[1.1em] shrink-0" style={{ color: NEED.high.ink }} strokeWidth={2.2} />
+                        <span className="min-w-0">
+                          <span className="block truncate leading-tight font-bold">{c.label}</span>
+                          <span className="block truncate text-[0.9em]">{c.value}</span>
+                        </span>
+                      </span>
+                    </Sticky>
                   </button>
                 </Reveal>
               ))}
-              {concerns.length > shownConcerns.length && (
+              {concerns.length > shown.length && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     onSeeAll();
                   }}
-                  className="flex items-center justify-center gap-[0.3em] rounded-xl border border-dashed p-[0.65em] text-[0.9em] font-medium text-primary transition hover:bg-primary/5"
+                  className="self-center text-left font-bold underline decoration-wavy underline-offset-4"
                 >
-                  +{concerns.length - shownConcerns.length} more in the summary <ChevronRight className="size-[1em]" />
+                  + {concerns.length - shown.length} more on the last page →
                 </button>
               )}
             </div>
           )}
         </Reveal>
-
       </div>
     </div>
   );
 }
 
-/** The home visitor's overall comment as a quote, with the visit facts beside it. */
-function VisitorComment({ comments, facts, clamp = false }: { comments: string | null; facts: { label: string; value: string }[]; clamp?: boolean }) {
+/** Section page: one hand-drawn card per answer, marked by need; click to spotlight. */
+function SectionPage({
+  slide,
+  number,
+  of,
+  student,
+  spot,
+  onSpot,
+}: {
+  slide: SectionSlide;
+  number: number;
+  of: number;
+  student: PresentationStudent;
+  spot: number | null;
+  onSpot: (i: number | null) => void;
+}) {
+  const counts = { high: 0, medium: 0, low: 0 };
+  for (const r of slide.rows) if (r.need) counts[r.need] += 1;
+  const many = slide.rows.length > 6;
+
   return (
-    <div className="grid gap-[0.7em] md:grid-cols-[minmax(0,1fr)_auto]">
-      <figure className="relative overflow-hidden rounded-2xl border bg-card p-[1.1em] pl-[3.4em] shadow-sm">
-        <Quote className="absolute top-[0.9em] left-[1em] size-[1.7em] text-primary/30" aria-hidden />
-        <figcaption className="text-[0.75em] font-medium tracking-wide text-muted-foreground uppercase">Home visitor&apos;s overall comment</figcaption>
-        <blockquote className={cn("mt-[0.3em] text-[1em] leading-relaxed whitespace-pre-line", clamp && "line-clamp-4", !comments && "text-muted-foreground italic")}>
-          {comments ?? "No overall comment was written."}
-        </blockquote>
-      </figure>
-      {facts.length > 0 && (
-        <dl className="flex flex-col justify-center gap-[0.5em] rounded-2xl border bg-card px-[1.1em] py-[0.8em] text-[0.9em] shadow-sm">
-          {facts.map((f) => (
-            <div key={f.label}>
-              <dt className="text-[0.8em] text-muted-foreground">{f.label}</dt>
-              <dd className="font-medium">{f.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+    <div className="flex items-center gap-[2em]">
+      <Reveal className="hidden w-[11em] shrink-0 lg:block">
+        <Polaroid student={student} tilt={-3} size="w-full aspect-[4/5]" />
+      </Reveal>
+      <section className="min-w-0 flex-1">
+        <PageTitle icon={slide.icon} title={slide.title} kicker={`Section ${number} of ${of}`} right={<NeedBalance counts={counts} />} />
+        <div className={cn("grid", many ? "gap-[0.8em] md:grid-cols-2 xl:grid-cols-3" : "gap-[1em] md:grid-cols-2")}>
+          {slide.rows.map((r, i) => {
+            const n = r.need ? NEED[r.need] : null;
+            const long = r.value.length + (r.note?.length ?? 0) > 60;
+            const active = spot === i;
+            const dimmed = spot != null && !active;
+            const Icon = n?.icon ?? Info;
+            return (
+              <Reveal key={r.label} i={i + 1} className={cn(long && "md:col-span-2")}>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSpot(active ? null : i);
+                  }}
+                  aria-pressed={active}
+                  className={cn(
+                    "flex h-full w-full items-start gap-[0.65em] border-2 bg-white/55 text-left transition-[transform,box-shadow,opacity,filter] duration-300 hover:-rotate-[0.4deg] focus-visible:outline-2 focus-visible:outline-offset-2",
+                    many ? "p-[0.7em]" : "p-[0.9em]",
+                    active && "relative z-10 scale-[1.04] bg-white shadow-[0_16px_30px_-14px_rgba(60,40,10,0.5)]",
+                    dimmed && "opacity-30 blur-[0.5px]",
+                  )}
+                  style={{ borderColor: n ? n.ink : `${INK}88`, borderRadius: HAND }}
+                >
+                  <Icon className="mt-[0.15em] size-[1.3em] shrink-0" style={{ color: n?.ink ?? INK_SOFT }} strokeWidth={2.2} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-start justify-between gap-[0.6em]">
+                      <span className="text-[0.85em]" style={{ color: INK_SOFT }}>
+                        {r.label}
+                      </span>
+                      {r.need && <NeedTag need={r.need} />}
+                    </span>
+                    <span className={cn("mt-[0.1em] block leading-snug", r.noteOnly ? "italic" : "font-bold", active ? "text-[1.55em]" : many ? "text-[1.12em]" : "text-[1.25em]")}>
+                      {n && !r.noteOnly ? <Mark color={n.mark}>{r.value}</Mark> : r.value}
+                    </span>
+                    {r.note && (
+                      <span className={cn("mt-[0.35em] flex gap-[0.4em] leading-snug", active ? "text-[1.12em]" : "text-[0.92em]")} style={{ color: INK_SOFT }}>
+                        <Quote className="mt-[0.18em] size-[0.9em] shrink-0" aria-label="Visitor's note" />
+                        {r.note}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </Reveal>
+            );
+          })}
+        </div>
+        <Reveal i={slide.rows.length + 2}>
+          <p className="mt-[1em] flex items-center justify-center gap-[0.4em] text-[0.85em]" style={{ color: INK_SOFT }}>
+            <MousePointerClick className="size-[1.1em]" /> tap a card to spotlight it for discussion
+          </p>
+        </Reveal>
+      </section>
     </div>
   );
 }
 
 /**
- * Closing slide for the committee: the key figures in one row, the balance of
- * concerns vs. strengths, the findings grouped by area (most concerns first),
- * and the home visitor's overall comment. Everything fits on one screen.
+ * Last page: the key figures, the balance of concerns vs. strengths, the
+ * findings by area (most concerns first, strengths on one line), and the home
+ * visitor's note.
  */
-function SummarySlide({
+function SummaryPage({
   located,
   counts,
   areas,
   score,
   scoreLabel,
-  scoreClass,
+  scoreMark,
   vacScore,
   vacLabel,
-  vacClass,
+  vacMark,
   onJump,
   onArea,
   comments,
@@ -1129,10 +1214,10 @@ function SummarySlide({
   areas: { title: string; icon: LucideIcon; slide: number; total: number }[];
   score: number;
   scoreLabel: string;
-  scoreClass: string;
+  scoreMark: string;
   vacScore: number | null;
   vacLabel: string | null;
-  vacClass: string;
+  vacMark: string;
   onJump: (l: Located) => void;
   onArea: (slide: number) => void;
   comments: string | null;
@@ -1141,139 +1226,122 @@ function SummarySlide({
   const rows = areas
     .map((a) => {
       const items = located.filter((l) => l.slide === a.slide);
-      return {
-        ...a,
-        high: items.filter((l) => l.need === "high"),
-        medium: items.filter((l) => l.need === "medium"),
-        low: items.filter((l) => l.need === "low"),
-      };
+      return { ...a, high: items.filter((l) => l.need === "high"), medium: items.filter((l) => l.need === "medium"), low: items.filter((l) => l.need === "low") };
     })
     .filter((r) => r.high.length + r.medium.length + r.low.length > 0)
     // Areas with the most concerns first, so the discussion starts where it matters.
     .sort((a, b) => b.high.length - a.high.length || b.medium.length - a.medium.length);
 
-  const stat = (i: number, label: string, icon: LucideIcon, value: ReactNode, sub: ReactNode, iconClass = "bg-primary/10 text-primary") => {
+  const figure = (i: number, label: string, icon: LucideIcon, value: ReactNode, sub: ReactNode, color = INK) => {
     const Icon = icon;
     return (
-      <Reveal i={i} className="min-w-0 rounded-2xl border bg-card px-[1em] py-[0.8em] shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <p className="truncate text-[0.72em] font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
-          <span className={cn("flex size-[1.8em] shrink-0 items-center justify-center rounded-full", iconClass)}>
-            <Icon className="size-[0.95em]" />
-          </span>
-        </div>
-        <p className="mt-[0.1em] text-[1.9em] leading-none font-semibold tabular-nums">{value}</p>
-        <div className="mt-[0.4em] text-[0.8em]">{sub}</div>
-      </Reveal>
-    );
-  };
-
-  const item = (l: Located) => {
-    const N = NEED[l.need!];
-    return (
-      <li key={`${l.section}-${l.label}`} className="break-inside-avoid">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onJump(l);
-          }}
-          title="Open this answer"
-          className="flex w-full items-start gap-[0.45em] rounded-md px-[0.35em] py-[0.18em] text-left leading-snug transition hover:bg-muted/70"
-        >
-          <N.icon className={cn("mt-[0.2em] size-[0.95em] shrink-0", N.text)} aria-label={N.label} />
-          <span>
-            <span className="font-medium">{l.label}</span>
-            <span className="text-muted-foreground">: {l.value}</span>
-          </span>
-        </button>
-      </li>
+      <Box i={i} className="px-[0.9em] py-[0.6em]">
+        <p className="flex items-center gap-[0.35em] text-[0.85em] font-bold" style={{ color }}>
+          <Icon className="size-[1.05em]" strokeWidth={2.2} /> {label}
+        </p>
+        <p className="text-[2.2em] leading-[1.1] font-bold" style={{ color }}>
+          {value}
+        </p>
+        <div className="text-[0.85em]">{sub}</div>
+      </Box>
     );
   };
 
   return (
     <section className="space-y-[1em]">
-      <SlideTitle icon={ClipboardCheck} title="Summary for the committee" kicker="Wrap-up" right={<NeedBalance counts={counts} />} />
+      <PageTitle icon={ClipboardCheck} title="Summary for the committee" kicker="Last page" right={<NeedBalance counts={counts} />} />
 
-      <div className="grid grid-cols-2 gap-[0.7em] md:grid-cols-5">
-        {stat(1, "Poverty score", House, <CountUp value={score} />, <span className={cn("rounded-full px-[0.6em] py-[0.1em] font-medium", scoreClass)}>{scoreLabel}</span>)}
-        {stat(
+      <div className="grid grid-cols-2 gap-[0.8em] md:grid-cols-5">
+        {figure(1, "Poverty score", House, <CountUp value={score} />, <Mark color={scoreMark}>{scoreLabel}</Mark>)}
+        {figure(
           2,
           "Vulnerability",
           ListChecks,
           vacScore != null ? (
             <>
               <CountUp value={vacScore} />
-              <span className="text-[0.5em] font-medium text-muted-foreground">/36</span>
+              <span className="text-[0.5em]" style={{ color: INK_SOFT }}>
+                /36
+              </span>
             </>
           ) : (
             "—"
           ),
-          vacLabel ? <span className={cn("rounded-full px-[0.6em] py-[0.1em] font-medium", vacClass)}>{vacLabel}</span> : <span className="text-muted-foreground">Not filled in</span>,
+          vacLabel ? <Mark color={vacMark}>{vacLabel}</Mark> : <span style={{ color: INK_SOFT }}>Not filled in</span>,
         )}
-        {NEEDS.map((n, k) => {
-          const N = NEED[n];
-          return (
-            <div key={n} className="contents">
-              {stat(
-                3 + k,
-                N.plural,
-                N.icon,
-                <CountUp value={counts[n]} />,
-                <span className={cn("inline-flex items-center gap-[0.3em] rounded-full px-[0.6em] py-[0.1em] font-medium", N.pill)}>{N.label}</span>,
-                N.dot,
-              )}
-            </div>
-          );
-        })}
+        {NEEDS.map((n, k) => (
+          <div key={n} className="contents">
+            {figure(3 + k, NEED[n].plural, NEED[n].icon, <CountUp value={counts[n]} />, <Mark color={NEED[n].mark}>{NEED[n].label}</Mark>, NEED[n].ink)}
+          </div>
+        ))}
       </div>
 
       {rows.length > 0 && (
-        <div className={cn("grid gap-[0.7em]", rows.length > 1 && "lg:grid-cols-2", rows.length > 4 && "2xl:grid-cols-3")}>
+        <div className={cn("grid gap-[0.8em]", rows.length > 1 && "lg:grid-cols-2", rows.length > 4 && "2xl:grid-cols-3")}>
           {rows.map((r, k) => {
-            // Concerns, then points to watch; what's OK goes on one line underneath.
-            const shown = [...r.high, ...r.medium];
-            const tint = r.high.length ? "border-l-rose-500" : r.medium.length ? "border-l-amber-400" : "border-l-emerald-500";
+            const lead: Need = r.high.length ? "high" : r.medium.length ? "medium" : "low";
             return (
-              <Reveal key={r.title} i={6 + k} className={cn("rounded-2xl border border-l-[0.3em] bg-card p-[0.8em] shadow-sm", tint)}>
-                <div className="mb-[0.4em] flex flex-wrap items-center justify-between gap-[0.5em]">
+              <Box key={r.title} i={6 + k} className="p-[0.75em]" style={{ borderColor: NEED[lead].ink }}>
+                <div className="mb-[0.3em] flex flex-wrap items-center justify-between gap-[0.5em]">
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       onArea(r.slide);
                     }}
-                    className="flex items-center gap-[0.5em] text-left font-semibold transition hover:text-primary"
+                    className="flex items-center gap-[0.4em] text-left hover:underline"
                     title="Open this section"
                   >
-                    <IconBadge icon={r.icon} className="size-[1.7em] rounded-[0.45em]" />
-                    {r.title}
+                    <r.icon className="size-[1.2em]" strokeWidth={2} />
+                    <Title className="text-[1.6em]">{r.title}</Title>
                   </button>
-                  <div className="flex flex-wrap gap-[0.3em]">
+                  <span className="flex gap-[0.6em] text-[0.85em] font-bold">
                     {NEEDS.map((n) => {
-                      const c = r[n].length;
-                      if (!c) return null;
-                      const N = NEED[n];
+                      if (!r[n].length) return null;
+                      const I = NEED[n].icon;
                       return (
-                        <span key={n} className={cn("inline-flex items-center gap-[0.25em] rounded-full px-[0.5em] py-[0.05em] text-[0.8em] font-medium tabular-nums", N.pill)} title={`${c} ${N.plural.toLowerCase()}`}>
-                          <N.icon className="size-[0.95em]" /> {c}
+                        <span key={n} className="inline-flex items-center gap-[0.2em]" style={{ color: NEED[n].ink }} title={`${r[n].length} ${NEED[n].plural.toLowerCase()}`}>
+                          <I className="size-[1em]" strokeWidth={2.4} />
+                          {r[n].length}
                         </span>
                       );
                     })}
-                  </div>
+                  </span>
                 </div>
-                {shown.length > 0 && <ul className="text-[0.95em]">{shown.map(item)}</ul>}
+                <ul className="space-y-[0.1em] text-[0.98em]">
+                  {[...r.high, ...r.medium].map((l) => {
+                    const N = NEED[l.need!];
+                    return (
+                      <li key={`${l.section}-${l.label}`}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onJump(l);
+                          }}
+                          className="flex w-full items-start gap-[0.4em] text-left leading-snug hover:underline"
+                          title="Open this answer"
+                        >
+                          <N.icon className="mt-[0.2em] size-[1em] shrink-0" style={{ color: N.ink }} strokeWidth={2.4} aria-label={N.label} />
+                          <span>
+                            <b>{l.label}</b>: <Mark color={N.mark}>{l.value}</Mark>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
                 {r.low.length > 0 && (
-                  <p className="mt-[0.2em] flex items-start gap-[0.45em] px-[0.35em] text-[0.88em] leading-snug text-muted-foreground">
-                    <CheckCircle2 className={cn("mt-[0.2em] size-[0.95em] shrink-0", NEED.low.text)} aria-label="OK" />
+                  <p className="mt-[0.2em] flex items-start gap-[0.4em] text-[0.9em] leading-snug" style={{ color: INK_SOFT }}>
+                    <CheckCircle2 className="mt-[0.2em] size-[1em] shrink-0" style={{ color: NEED.low.ink }} strokeWidth={2.4} aria-label="OK" />
                     <span>
-                      <span className="font-medium text-foreground">OK:</span>{" "}
-                      {r.low.map((l, k) => (
+                      <b style={{ color: NEED.low.ink }}>OK:</b>{" "}
+                      {r.low.map((l, j) => (
                         <span key={l.label}>
-                          {k > 0 && ", "}
+                          {j > 0 && ", "}
                           <button
                             type="button"
-                            className="hover:text-foreground hover:underline"
+                            className="hover:underline"
                             onClick={(e) => {
                               e.stopPropagation();
                               onJump(l);
@@ -1286,7 +1354,7 @@ function SummarySlide({
                     </span>
                   </p>
                 )}
-              </Reveal>
+              </Box>
             );
           })}
         </div>
@@ -1294,7 +1362,24 @@ function SummarySlide({
 
       {(comments || facts.length > 0) && (
         <Reveal i={6 + rows.length}>
-          <VisitorComment comments={comments} facts={facts} />
+          <Sticky color="#fff3a6" tilt={-0.6} className="flex flex-wrap items-start justify-between gap-[1em]">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-[0.35em] text-[0.85em] font-bold" style={{ color: INK_SOFT }}>
+                <Quote className="size-[1em]" /> Home visitor&apos;s overall comment
+              </p>
+              <p className={cn("text-[1.05em] leading-snug whitespace-pre-line", !comments && "italic opacity-70")}>{comments ?? "No overall comment was written."}</p>
+            </div>
+            {facts.length > 0 && (
+              <dl className="text-[0.9em]">
+                {facts.map((f) => (
+                  <div key={f.label} className="flex gap-[0.3em]">
+                    <dt style={{ color: INK_SOFT }}>{f.label}:</dt>
+                    <dd className="font-bold">{f.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </Sticky>
         </Reveal>
       )}
     </section>
