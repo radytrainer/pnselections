@@ -42,7 +42,14 @@ export type SubjectRow = {
   bands: number[];
 };
 
-export type RuleRow = { label: string; passed: number; failed: number; failedOnly: number };
+export type RuleRow = {
+  label: string;
+  /** What the rule is about, e.g. "English" or "Mathematics or Logic". */
+  target: string;
+  passed: number;
+  failed: number;
+  failedOnly: number;
+};
 
 export type PlaceRow = { name: string; province?: string | null; sat: number; passed: number; avgPct: number | null };
 
@@ -182,6 +189,7 @@ export function buildExamReportModel(data: ExamData, content: ExamReportContent)
     const failing = counted.filter((r) => failedGroups(r).includes(gi));
     return {
       label: groupRuleLabel(data, g),
+      target: groupTarget(data, g),
       passed: counted.length - failing.length,
       failed: failing.length,
       failedOnly: failing.filter((r) => failedGroups(r).length === 1).length,
@@ -222,6 +230,14 @@ export function buildExamReportModel(data: ExamData, content: ExamReportContent)
     });
   };
   for (const paper of [...data.papers].sort((a, b) => a.sort_order - b.sort_order)) {
+    // A paper with a single subject worth the whole paper: one row (the subject and the
+    // total would show identical figures).
+    const only = paper.subjects.length === 1 ? paper.subjects[0] : null;
+    if (only && Math.abs(subjectMax(paper, only) - paperMax(paper)) < 1e-9) {
+      pushRow(paper, only.name, null, paperMax(paper), (r) => r.scores[paper.id]?.total);
+      subjects[subjects.length - 1].isPaperTotal = false;
+      continue;
+    }
     for (const sub of [...paper.subjects].sort((a, b) => a.sort_order - b.sort_order)) {
       pushRow(paper, sub.name, sub.id, subjectMax(paper, sub), (r) => r.scores[paper.id]?.subjects[sub.id]?.score);
     }
@@ -337,6 +353,98 @@ export function summarySentence(m: ExamReportModel): string {
   const when = describeDates(m.dates);
   return `${parts.join("; ")}.${when ? ` The exam was held on ${when}.` : ""}`;
 }
+
+// ---------------------------------------------------------------------------
+// Plain-language explanations, written from the figures (printed on the
+// Contents, Pass rules and Subject performance pages, and in the Word file).
+// ---------------------------------------------------------------------------
+const plural = (n: number, one: string, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
+/** Share of candidates below a rule's minimum from which the report suggests checking the paper. */
+const CHECK_SHARE = 80;
+
+/** Rows that stand for what candidates were marked on: subjects, and paper totals that carry a minimum. */
+function headlineSubjects(m: ExamReportModel) {
+  return m.subjects.filter((s) => s.stat && (!s.isPaperTotal || s.threshold !== null));
+}
+
+/** The points a reader should take away, for the Contents page (after summarySentence). */
+export function keyFindings(m: ExamReportModel): string[] {
+  if (!m.hasResults) return [];
+  const out: string[] = [];
+  const sat = m.passed.total + m.failed.total;
+  const worst = [...m.rules].sort((a, b) => b.failed - a.failed)[0];
+  if (worst && m.rules.length > 1 && worst.failed > 0) {
+    out.push(`${worst.target} was the main reason candidates did not pass: ${fmt(worst.failed)} of ${fmt(sat)} (${pct(worst.failed, sat)}%) scored below its minimum.`);
+  } else if (worst && worst.failed > 0) {
+    out.push(`${fmt(worst.failed)} of ${fmt(sat)} candidates (${pct(worst.failed, sat)}%) scored below the ${worst.target} minimum.`);
+  }
+  const rows = headlineSubjects(m).filter((x) => x.max > 0);
+  if (rows.length > 1) {
+    const ranked = [...rows].sort((a, b) => b.stat!.mean / b.max - a.stat!.mean / a.max);
+    const best = ranked[0];
+    const low = ranked[ranked.length - 1];
+    out.push(
+      `Candidates did best in ${best.name} (average ${fmt(best.stat!.mean)} of ${fmt(best.max)}, ${pct(best.stat!.mean, best.max)}%) and least well in ${low.name} (average ${fmt(low.stat!.mean)} of ${fmt(low.max)}, ${pct(low.stat!.mean, low.max)}%).`,
+    );
+  }
+  for (const r of m.rules) {
+    if (sat && pct(r.failed, sat) >= CHECK_SHARE) {
+      out.push(`Worth checking: ${pct(r.failed, sat)}% of candidates fell below the ${r.target} minimum. Make sure the minimum and the answer key are right for this paper, or note that it was harder than intended.`);
+    }
+  }
+  return out;
+}
+
+/** "In short" for the Pass rules page. */
+export function ruleFindings(m: ExamReportModel): string[] {
+  if (!m.rules.length) return [];
+  const sat = m.passed.total + m.failed.total;
+  const out = [`${fmt(m.passed.total)} of ${fmt(sat)} candidates (${pct(m.passed.total, sat)}%) met every rule and passed; ${fmt(m.failed.total)} did not.`];
+  for (const r of [...m.rules].sort((a, b) => b.failed - a.failed)) {
+    out.push(`${r.target}: ${fmt(r.failed)} candidates (${pct(r.failed, sat)}%) were below the minimum and ${fmt(r.passed)} reached it.`);
+  }
+  if (m.rules.length > 1) {
+    for (const r of m.rules) {
+      if (r.failedOnly > 0) out.push(`${plural(r.failedOnly, "candidate")} met every other rule and missed only ${r.target}; without that rule they would have passed.`);
+    }
+    const several = m.failed.total - m.rules.reduce((n, r) => n + r.failedOnly, 0);
+    if (several > 0) out.push(`${plural(several, "candidate")} ${m.rules.length === 2 ? "missed both rules" : "missed more than one rule"}.`);
+  }
+  if (m.partial > 0) out.push(`${plural(m.partial, "candidate")} did not sit every paper; a missed paper counts as below the minimum, so they are included in "Not met".`);
+  return out;
+}
+
+export const RULES_HOW_TO_READ = [
+  "Met: candidates who reached the minimum score for that rule.",
+  "Not met: candidates below the minimum. % not met is their share of all candidates who sat.",
+  "Failed only this rule: candidates who met every other rule. This rule alone stopped them; it shows how much each rule changes the result.",
+  "Passed every rule: the candidates who pass the exam. One missed rule is enough to fail, so a high score in one subject cannot make up for a low score in another.",
+];
+
+/** "In short" for the Subject performance page: one sentence per subject. */
+export function subjectFindings(m: ExamReportModel): string[] {
+  return headlineSubjects(m).map((x) => {
+    const st = x.stat!;
+    let text = `${x.name}: the average was ${fmt(st.mean)} of ${fmt(x.max)} points (${pct(st.mean, x.max)}%) and half the candidates scored ${fmt(st.median)} or less. Scores ranged from ${fmt(st.min)} to ${fmt(st.max)}.`;
+    if (x.threshold !== null && x.below !== null) {
+      text += ` ${fmt(x.below)} of ${fmt(st.n)} (${pct(x.below, st.n)}%) were below the minimum of ${fmt(x.threshold)}.`;
+      if (st.max < x.threshold) text += " No candidate reached the minimum.";
+      else if (pct(x.below, st.n) >= CHECK_SHARE) {
+        text += ` The typical candidate (median ${fmt(st.median)}) was well below the minimum`;
+        text += st.max - x.threshold <= x.max * 0.15 ? `, and even the highest score (${fmt(st.max)}) was only just above it.` : ".";
+      }
+    }
+    return text;
+  });
+}
+
+export const SUBJECTS_HOW_TO_READ = [
+  "Max: the points available. Minimum: the score needed to pass (shown when a pass rule applies).",
+  "Average: the mean score, with its share of the maximum underneath. Median: the middle score, half the candidates scored this or less.",
+  "Lowest and Highest: the weakest and the best score.",
+  "Std dev (standard deviation): how spread out the scores are. Small means most candidates scored close to the average; large means scores varied a lot.",
+  "Below minimum: candidates under the minimum. Only candidates who sat the paper are counted here, so it can be slightly lower than “Not met” on the Pass rules page.",
+];
 
 /** Lines of a "one per line" text, without blanks. */
 export const lines = (text?: string) => (text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);

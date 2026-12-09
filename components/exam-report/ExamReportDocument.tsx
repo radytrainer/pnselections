@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { reportPhotoUrl } from "@/services/annualReportService";
 import type { ReportPhoto } from "@/features/exam-report/content";
-import { describeDates, fmt, lines, paragraphs, pct, reportSections, sectionNumber, summarySentence, type Count, type ExamReportModel, type PlaceRow, type Stat, type SubjectRow } from "@/features/exam-report/model";
+import { describeDates, fmt, keyFindings, lines, paragraphs, pct, reportSections, ruleFindings, RULES_HOW_TO_READ, sectionNumber, subjectFindings, SUBJECTS_HOW_TO_READ, summarySentence, type Count, type ExamReportModel, type PlaceRow, type Stat, type SubjectRow } from "@/features/exam-report/model";
 
 /**
  * The Exam Report as A4 pages, used by the editor preview (Written Exams →
@@ -36,7 +36,8 @@ export const REPORT_CSS = `
 .er-running { position: absolute; top: 7mm; left: 16mm; right: 16mm; display: flex; justify-content: space-between; align-items: center; font-size: 7.5pt; color: ${T.muted}; }
 @media print {
   .er-sheet { box-shadow: none; margin: 0; width: auto; min-height: 0; padding: 0; break-before: page; }
-  .er-sheet:first-child { break-before: auto; }
+  /* Only the cover (the document's first sheet) starts without a page break; sections are wrapped in their own div. */
+  .er-doc > .er-sheet:first-of-type { break-before: auto; }
   .er-cover { height: 266mm; margin: 0; border-radius: 6pt; }
   .er-running { display: none; }
   .er-table thead { display: table-header-group; }
@@ -168,6 +169,28 @@ function Note({ title, text }: { title: string; text: string }) {
     <div className="er-keep" style={{ borderLeft: `3pt solid ${T.orange}`, background: `${T.orange}14`, padding: "7pt 10pt", margin: "8pt 0 10pt", borderRadius: "0 4pt 4pt 0" }}>
       <div style={{ fontWeight: 700, color: T.orange, fontSize: "9.5pt", marginBottom: "3pt", textTransform: "uppercase", letterSpacing: "0.04em" }}>{title}</div>
       <Paras text={text} />
+    </div>
+  );
+}
+
+/** Plain-language explanation: a title, an optional lead sentence and bullet points. */
+export function Explain({ title, items, lead, tone = "info" }: { title: string; items: string[]; lead?: string; tone?: "info" | "muted" | "navy" }) {
+  if (!items.length && !lead) return null;
+  const color = tone === "muted" ? T.muted : tone === "navy" ? T.navy : T.cyan;
+  const bg = tone === "muted" ? "#F8FAFC" : tone === "navy" ? T.soft : "#EEF7FD";
+  return (
+    <div className="er-keep" style={{ borderLeft: `3pt solid ${color}`, background: bg, padding: "7pt 10pt", margin: "8pt 0 10pt", borderRadius: "0 4pt 4pt 0" }}>
+      <div style={{ fontWeight: 700, color, fontSize: "8.5pt", marginBottom: "3pt", textTransform: "uppercase", letterSpacing: "0.08em" }}>{title}</div>
+      {lead && <p style={{ margin: "0 0 4pt", fontWeight: 600, textAlign: "left" }}>{lead}</p>}
+      {items.length > 0 && (
+        <ul style={{ margin: 0, paddingLeft: "13pt", fontSize: tone === "muted" ? "9pt" : "9.5pt" }}>
+          {items.map((x) => (
+            <li key={x} style={{ margin: "0 0 2.5pt" }}>
+              {x}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -312,9 +335,8 @@ function Contents({ m, sections }: { m: ExamReportModel; sections: { n: string; 
           </li>
         ))}
       </ol>
-      <div className="er-keep" style={{ marginTop: "14mm", background: T.soft, borderRadius: "6pt", padding: "10pt 12pt", borderLeft: `4pt solid ${T.navy}` }}>
-        <div style={{ fontSize: "8.5pt", fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: T.orange, marginBottom: "4pt" }}>Key results</div>
-        <p style={{ margin: 0, fontWeight: 500 }}>{summarySentence(m)}</p>
+      <div style={{ marginTop: "14mm" }}>
+        <Explain title="Key results" lead={summarySentence(m)} items={keyFindings(m)} tone="navy" />
       </div>
     </Sheet>
   );
@@ -489,6 +511,8 @@ function Rules({ m, n }: { m: ExamReportModel; n: string }) {
           counts candidates who sat each paper.
         </p>
       )}
+      <Explain title="In short" items={ruleFindings(m)} />
+      <Explain title="How to read this table" items={RULES_HOW_TO_READ} tone="muted" />
       <H3>Why candidates did not pass</H3>
       <p style={{ color: T.muted, fontSize: "9.5pt" }}>Each candidate who did not pass appears once, under the combination of rules they missed.</p>
       <Bars items={m.failureMix} total={m.failed.total} color={T.red} />
@@ -550,10 +574,9 @@ function Subjects({ m, n }: { m: ExamReportModel; n: string }) {
           </tbody>
         </table>
       )}
-      <p style={{ color: T.muted, fontSize: "8.5pt" }}>
-        Figures cover candidates who sat each paper (excluded candidates left out). Std dev shows how spread out the scores are: the higher it is, the more candidates differ from the
-        average.
-      </p>
+      <p style={{ color: T.muted, fontSize: "8.5pt" }}>Figures cover candidates who sat each paper (excluded candidates left out).</p>
+      {m.hasResults && <Explain title="In short" items={subjectFindings(m)} />}
+      <Explain title="How to read this table" items={SUBJECTS_HOW_TO_READ} tone="muted" />
       {m.hasResults && (
         <>
           <H3>Average score as a share of the maximum</H3>

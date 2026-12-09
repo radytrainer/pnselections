@@ -15,6 +15,11 @@ import {
   pct,
   reportSections,
   sectionNumber,
+  keyFindings,
+  ruleFindings,
+  RULES_HOW_TO_READ,
+  subjectFindings,
+  SUBJECTS_HOW_TO_READ,
   summarySentence,
   type Count,
   type ExamReportModel,
@@ -139,11 +144,11 @@ export async function downloadExamReportDocx(m: ExamReportModel) {
 
   const t = (text: string, o: { bold?: boolean; color?: string; size?: number; italics?: boolean } = {}) =>
     new TextRun({ text, font: FONT, size: o.size ?? 21, bold: o.bold, color: o.color, italics: o.italics });
-  const p = (children: Run[], o: { align?: Align; before?: number; after?: number } = {}) =>
-    new Paragraph({ alignment: o.align, spacing: { before: o.before ?? 0, after: o.after ?? 120, line: 288 }, children });
+  const p = (children: Run[], o: { align?: Align; before?: number; after?: number; keepNext?: boolean } = {}) =>
+    new Paragraph({ alignment: o.align, keepNext: o.keepNext, spacing: { before: o.before ?? 0, after: o.after ?? 120, line: 288 }, children });
   const para = (text: string, o: { bold?: boolean; italics?: boolean; color?: string; size?: number } = {}) => p([t(text, o)], { align: AlignmentType.JUSTIFIED });
   const paras = (text?: string) => paragraphs(text).map((x) => para(x));
-  const muted = (text: string) => p([t(text, { color: MUTED, size: 17, italics: true })], { after: 160 });
+  const muted = (text: string, keepNext = false) => p([t(text, { color: MUTED, size: 17, italics: true })], { after: 160, keepNext });
   const empty = (text = "No exam results recorded for this cycle yet.") => para(text, { italics: true, color: MUTED });
   const cell = (children: TParagraph[], o: { width?: number; fill?: string; borders?: ITableCellOptions["borders"]; margin?: number } = {}) =>
     new TableCell({
@@ -176,7 +181,7 @@ export async function downloadExamReportDocx(m: ExamReportModel) {
     return out;
   };
   const h3 = (text: string) =>
-    new Paragraph({ heading: HeadingLevel.HEADING_2, spacing: { before: 240, after: 100 }, children: [new TextRun({ text, font: FONT, size: 25, bold: true, color: NAVY })] });
+    new Paragraph({ heading: HeadingLevel.HEADING_2, keepNext: true, spacing: { before: 240, after: 100 }, children: [new TextRun({ text, font: FONT, size: 25, bold: true, color: NAVY })] });
   const note = (title: string, text?: string): Block[] =>
     text?.trim()
       ? [
@@ -197,6 +202,32 @@ export async function downloadExamReportDocx(m: ExamReportModel) {
             ],
           }),
           p([], { after: 120 }),
+        ]
+      : [];
+  // Plain-language explanation box: a title, an optional lead sentence and bullet points.
+  const explain = (title: string, items: string[], o: { lead?: string; color?: string; fill?: string } = {}): Block[] =>
+    items.length || o.lead
+      ? [
+          new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            borders: tableNoBorders,
+            rows: [
+              new TableRow({
+                cantSplit: true,
+                children: [
+                  cell(
+                    [
+                      p([t(title.toUpperCase(), { bold: true, color: o.color ?? CYAN, size: 18 })], { after: 60 }),
+                      ...(o.lead ? [p([t(o.lead, { bold: true, size: 20 })], { after: 80 })] : []),
+                      ...items.map((x) => new Paragraph({ bullet: { level: 0 }, spacing: { after: 60, line: 276 }, children: [t(x, { size: 19 })] })),
+                    ],
+                    { fill: o.fill ?? "EEF7FD", borders: { ...noBorders, left: { style: BorderStyle.SINGLE, size: 24, color: o.color ?? CYAN } }, margin: 120 },
+                  ),
+                ],
+              }),
+            ],
+          }),
+          p([], { after: 140 }),
         ]
       : [];
   const tiles = (items: { value: string; label: string; tone?: "accent" | "red" }[]): Block[] => [
@@ -390,8 +421,10 @@ export async function downloadExamReportDocx(m: ExamReportModel) {
           ...(m.partial > 0
             ? [muted(`"Not met" includes the ${fmt(m.partial)} candidates who did not sit every paper: a rule on a paper they missed counts as not met. The Subject performance section only counts candidates who sat each paper.`)]
             : []),
+          ...explain("In short", ruleFindings(m)),
+          ...explain("How to read this table", RULES_HOW_TO_READ, { color: MUTED, fill: "F8FAFC" }),
           h3("Why candidates did not pass"),
-          muted("Each candidate who did not pass appears once, under the combination of rules they missed."),
+          muted("Each candidate who did not pass appears once, under the combination of rules they missed.", true),
           ...(await chart(barChart(m.failureMix, RED, { total: m.failed.total }))),
           ...note("Comments", texts.rules_comment),
         ];
@@ -416,7 +449,9 @@ export async function downloadExamReportDocx(m: ExamReportModel) {
                 ]),
                 { numeric: [1, 2, 3, 4, 5, 6, 7, 8], widths: [22, 7, 9, 13, 8, 8, 8, 8, 17] },
               )),
-          muted("Figures cover candidates who sat each paper (excluded candidates left out). Std dev shows how spread out the scores are: the higher it is, the more candidates differ from the average."),
+          muted("Figures cover candidates who sat each paper (excluded candidates left out)."),
+          ...(m.hasResults ? explain("In short", subjectFindings(m)) : []),
+          ...explain("How to read this table", SUBJECTS_HOW_TO_READ, { color: MUTED, fill: "F8FAFC" }),
           ...(m.hasResults
             ? [
                 h3("Average score as a share of the maximum"),
@@ -584,7 +619,7 @@ export async function downloadExamReportDocx(m: ExamReportModel) {
     }),
     ...sections.map((s, i) => p([t(`${sectionNumber(i)}    `, { bold: true, color: ORANGE, size: 23 }), t(s.title, { bold: true, color: NAVY, size: 23 })], { after: 120 })),
     p([], { after: 300 }),
-    ...note("Key results", summarySentence(m)),
+    ...explain("Key results", keyFindings(m), { lead: summarySentence(m), color: NAVY, fill: SOFT }),
   ];
 
   const margins = { top: 1000, bottom: 1000, left: 1000, right: 1000 };
