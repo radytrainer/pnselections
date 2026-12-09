@@ -2,21 +2,22 @@
  * Finalist report as a styled Excel workbook:
  *   Dashboard     — PN logo, title band, KPI tiles and chart cards (images)
  *   Breakdowns    — every breakdown as real numbers, with in-cell data bars
- *   Main List / Waiting List — filterable Excel tables of the students
+ *   Main List / Waiting List / Rejected List — filterable Excel tables of the students, every column
  * ExcelJS is loaded on demand (it's large and only needed for the export).
  */
 import type { Cell, Worksheet } from "exceljs";
 import type { StudentListItem } from "@/services/studentService";
 import {
   BRAND,
+  FULL_STUDENT_COLUMNS,
   GENDERS,
-  STUDENT_COLUMNS,
+  REJECTION_REASON_COLUMN,
   VIEW_LABELS,
   analyse,
+  fullStudentRow,
   kpis,
   listFor,
   sections,
-  studentRow,
   type FinalistView,
 } from "./model";
 import { barChartCard, genderCard } from "./charts";
@@ -279,9 +280,19 @@ function buildBreakdowns(ws: Worksheet, data: StudentListItem[], view: FinalistV
 // ---------------------------------------------------------------------------
 // Student lists
 // ---------------------------------------------------------------------------
-function buildList(ws: Worksheet, name: string, students: StudentListItem[], meta: ExportMeta, logoId: number) {
-  const last = STUDENT_COLUMNS.length;
-  ws.columns = STUDENT_COLUMNS.map((c) => ({ width: c.width }));
+function buildList(
+  ws: Worksheet,
+  name: string,
+  students: StudentListItem[],
+  meta: ExportMeta,
+  logoId: number,
+  { withRejectionReason = false } = {},
+) {
+  const columns: readonly { key: keyof ReturnType<typeof fullStudentRow>; header: string; width: number }[] = withRejectionReason
+    ? [...FULL_STUDENT_COLUMNS, REJECTION_REASON_COLUMN]
+    : FULL_STUDENT_COLUMNS;
+  const last = columns.length;
+  ws.columns = columns.map((c) => ({ width: c.width }));
   ws.views = [{ state: "frozen", ySplit: 7, showGridLines: false }];
   ws.pageSetup = { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "7:7" };
   ws.headerFooter = { oddFooter: `&L&8Passerelles numériques Cambodia · ${name}&R&8Page &P of &N` };
@@ -302,17 +313,24 @@ function buildList(ws: Worksheet, name: string, students: StudentListItem[], met
     headerRow: true,
     totalsRow: false,
     style: { theme: "TableStyleMedium2", showRowStripes: true },
-    columns: STUDENT_COLUMNS.map((c) => ({ name: c.header, filterButton: true })),
+    columns: columns.map((c) => ({ name: c.header, filterButton: true })),
     rows: students.map((s) => {
-      const row = studentRow(s);
-      return STUDENT_COLUMNS.map((c) => row[c.key] ?? "");
+      const row = fullStudentRow(s);
+      return columns.map((c) => row[c.key] ?? "");
     }),
   });
   ws.getRow(7).height = 22;
+  const col = (key: string) => columns.findIndex((c) => c.key === key) + 1;
+  const centered = ["dob", "age", "bacII", "poorLevel"].map(col);
+  const bacCol = col("bacII");
+  const reasonCol = col("rejectionReason");
   for (let r = 8; r < 8 + students.length; r++) {
     ws.getRow(r).font = { name: FONT, size: 10 };
-    ws.getCell(r, 4).alignment = { horizontal: "center" };
-    ws.getCell(r, 9).alignment = { horizontal: "center" };
+    for (const c of centered) ws.getCell(r, c).alignment = { horizontal: "center" };
+    // BacII F = fail, in red like on screen.
+    const bac = ws.getCell(r, bacCol);
+    if (bac.value === "F") bac.font = { name: FONT, size: 10, bold: true, color: { argb: "FFDC2626" } };
+    if (reasonCol > 0) ws.getCell(r, reasonCol).alignment = { wrapText: true, vertical: "top" };
   }
   ws.getRow(7).font = { name: FONT, size: 10, bold: true, color: { argb: "FFFFFFFF" } };
 }
@@ -323,6 +341,8 @@ export async function downloadFinalistWorkbook(
   waitlisted: StudentListItem[],
   view: FinalistView,
   meta: ExportMeta,
+  /** Adds a Rejected List sheet (with each student's rejection reason) when given. */
+  rejected?: StudentListItem[],
 ) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
@@ -338,6 +358,11 @@ export async function downloadFinalistWorkbook(
   buildBreakdowns(wb.addWorksheet("Breakdowns", { properties: { tabColor: { argb: argb(BRAND.cyan) } } }), data, view, meta, logoId);
   buildList(wb.addWorksheet("Main List", { properties: { tabColor: { argb: argb(BRAND.orange) } } }), "Main List", selected, meta, logoId);
   buildList(wb.addWorksheet("Waiting List", { properties: { tabColor: { argb: argb(BRAND.muted) } } }), "Waiting List", waitlisted, meta, logoId);
+  if (rejected) {
+    buildList(wb.addWorksheet("Rejected List", { properties: { tabColor: { argb: "FFDC2626" } } }), "Rejected List", rejected, meta, logoId, {
+      withRejectionReason: true,
+    });
+  }
 
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });

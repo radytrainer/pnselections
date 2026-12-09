@@ -7,6 +7,14 @@ export type StudentInsert = Database["public"]["Tables"]["students"]["Insert"];
 export type StudentUpdate = Database["public"]["Tables"]["students"]["Update"];
 
 export type StudentListItem = Student & {
+  /** Finalists list only: DOB/address the student entered on their scholarship application form, if any. */
+  application_info?: {
+    dob: string | null;
+    village: string | null;
+    commune: string | null;
+    district: string | null;
+    province: string | null;
+  } | null;
   /** Name of the student's interview center (migration 0058), if assigned. */
   interview_center_name?: string | null;
   /** Written-exam center, from the linked exam candidate (migration 0060). */

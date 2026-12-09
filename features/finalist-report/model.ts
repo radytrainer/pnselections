@@ -219,6 +219,88 @@ export function studentRow(s: StudentListItem) {
   };
 }
 
+/** Date of birth (YYYY-MM-DD): what the student wrote on their application form, else the student record. */
+export function getDob(s: StudentListItem): string | null {
+  const dob = s.application_info?.dob || s.dob || null;
+  return dob ? dob.slice(0, 10) : null;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** e.g. "10 January 2008", or null when unknown. */
+export function formatDob(dob: string | null): string | null {
+  if (!dob) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob);
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  return m && month ? `${Number(m[3])} ${month} ${m[1]}` : dob;
+}
+
+/**
+ * Village / commune / district / province: the application form's address
+ * when the student filled one in, else the student record.
+ */
+export function getAddressParts(s: StudentListItem) {
+  const app = s.application_info;
+  const t = (v: string | null | undefined) => v?.trim() || "";
+  if (app && (app.village || app.commune || app.district || app.province)) {
+    return {
+      village: t(app.village),
+      commune: t(app.commune),
+      district: t(app.district),
+      province: t(app.province) || t(s.provinces?.name_en),
+    };
+  }
+  return {
+    village: t(s.village_name),
+    commune: t(s.commune_name),
+    district: t(s.district_name),
+    province: t(s.provinces?.name_en),
+  };
+}
+
+/** "Village, Commune, District, Province", skipping missing parts; null when nothing is known. */
+export function getAddress(s: StudentListItem): string | null {
+  const p = getAddressParts(s);
+  return [p.village, p.commune, p.district, p.province].filter(Boolean).join(", ") || null;
+}
+
+/** Every field for the Excel lists (the on-screen/printed report keeps the compact STUDENT_COLUMNS). */
+export function fullStudentRow(s: StudentListItem) {
+  const address = getAddressParts(s);
+  return {
+    ...studentRow(s),
+    dob: formatDob(getDob(s)) ?? "",
+    bacII: s.bac_ii_grade ?? "",
+    phone: s.phone ?? "",
+    village: address.village,
+    commune: address.commune,
+    district: address.district,
+    province: address.province,
+    rejectionReason: s.committee_decisions?.rejection_reason ?? "",
+  };
+}
+
+export const FULL_STUDENT_COLUMNS = [
+  { key: "code", header: "Code", width: 12 },
+  { key: "name", header: "Name", width: 26 },
+  { key: "gender", header: "Gender", width: 11 },
+  { key: "dob", header: "DOB", width: 18 },
+  { key: "age", header: "Age", width: 7 },
+  { key: "major", header: "Major", width: 15 },
+  { key: "bacII", header: "BacII Result", width: 12 },
+  { key: "phone", header: "Phone", width: 15 },
+  { key: "village", header: "Village", width: 18 },
+  { key: "commune", header: "Commune", width: 18 },
+  { key: "district", header: "District", width: 18 },
+  { key: "province", header: "Province", width: 18 },
+  { key: "school", header: "School", width: 28 },
+  { key: "ngo", header: "NGO", width: 26 },
+  { key: "poorLevel", header: "Poor level", width: 11 },
+  { key: "certificate", header: "Poverty certificate", width: 20 },
+] as const satisfies readonly { key: keyof ReturnType<typeof fullStudentRow>; header: string; width: number }[];
+
+export const REJECTION_REASON_COLUMN = { key: "rejectionReason", header: "Rejection reason", width: 50 } as const;
+
 export const STUDENT_COLUMNS = [
   { key: "code", header: "Code", width: 12 },
   { key: "name", header: "Name", width: 26 },

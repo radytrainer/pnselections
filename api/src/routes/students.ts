@@ -168,7 +168,15 @@ studentsRouter.get("/finalists", async (req, res) => {
     return db.rows(
       `select s.*, ${PROVINCE}, ${SCHOOL}, ${NGO},
          ${toOne("committee_decisions", "cd", ["decision", "poor_level", "rejection_reason"], `cd.student_id = s.id and cd.decision = ${d}`, "committee_decisions")},
-         ${toMany("social_assessments", "sa", ["age", "major", "poverty_certificate", "visit_number"], "sa.student_id = s.id", "social_assessments")}
+         ${toMany("social_assessments", "sa", ["age", "major", "poverty_certificate", "visit_number"], "sa.student_id = s.id", "social_assessments")},
+         -- What the student wrote on their scholarship application form (0068), if any.
+         (select jsonb_build_object(
+             'dob', nullif(a.data->>'dob', ''),
+             'village', nullif(a.data->>'address_village', ''),
+             'commune', nullif(a.data->>'address_commune', ''),
+             'district', nullif(a.data->>'address_district', ''),
+             'province', nullif(a.data->>'address_province', ''))
+           from scholarship_applications a where a.student_id = s.id) as application_info
        from students s
        where s.deleted_at is null
          and exists (select 1 from committee_decisions cd where cd.student_id = s.id and cd.decision = ${d})${cycleFilter}

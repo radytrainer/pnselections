@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { Fragment, useId, useMemo, useState } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -34,7 +34,15 @@ export type ResponsiveColumnMeta<T> = {
   cardCell?: (row: T) => React.ReactNode;
   /** Extra classes for the desktop <th>/<td>. */
   className?: string;
+  /**
+   * Desktop table: hide this column and show it in the row's expandable
+   * details instead (a chevron column is added when any column sets this).
+   */
+  tableDetail?: boolean;
 };
+
+/** Clicks on these inside a row act on the control, not expand/collapse the row. */
+const INTERACTIVE = "a, button, input, select, textarea, label, [role='combobox'], [role='option'], [role='listbox'], [role='menuitem']";
 
 function meta<T>(col: ColumnDef<T>): ResponsiveColumnMeta<T> {
   return (col.meta as ResponsiveColumnMeta<T> | undefined) ?? {};
@@ -64,8 +72,35 @@ export function ResponsiveDataTable<T>({
   rowSelection?: RowSelectionState;
   onRowSelectionChange?: (next: RowSelectionState) => void;
 }) {
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const toggleExpanded = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const detailColumns = useMemo(() => columns.filter((c) => meta(c).tableDetail), [columns]);
+  const expandable = detailColumns.length > 0;
+  const columnVisibility = useMemo(
+    () => Object.fromEntries(detailColumns.map((c) => [c.id ?? "", false])),
+    [detailColumns],
+  );
+
   const allColumns = useMemo<ColumnDef<T>[]>(() => {
-    if (!selectable) return columns;
+    const withExpand: ColumnDef<T>[] = expandable
+      ? [
+          {
+            id: "__expand",
+            header: "",
+            meta: { card: "hidden", className: "w-8 pr-0" } satisfies ResponsiveColumnMeta<T>,
+            cell: () => null, // rendered by the row itself (needs the expanded state)
+          },
+          ...columns,
+        ]
+      : columns;
+    if (!selectable) return withExpand;
     const select: ColumnDef<T> = {
       id: "__select",
       meta: { card: "hidden", className: "w-10" } satisfies ResponsiveColumnMeta<T>,
@@ -81,8 +116,8 @@ export function ResponsiveDataTable<T>({
         <Checkbox checked={row.getIsSelected()} onCheckedChange={(v) => row.toggleSelected(v === true)} aria-label="Select row" />
       ),
     };
-    return [select, ...columns];
-  }, [columns, selectable]);
+    return [select, ...withExpand];
+  }, [columns, selectable, expandable]);
 
   const table = useReactTable({
     data,
@@ -90,7 +125,7 @@ export function ResponsiveDataTable<T>({
     getRowId,
     getCoreRowModel: getCoreRowModel(),
     enableRowSelection: selectable,
-    state: { rowSelection: rowSelection ?? {} },
+    state: { rowSelection: rowSelection ?? {}, columnVisibility },
     onRowSelectionChange: (updater) => {
       if (!onRowSelectionChange) return;
       onRowSelectionChange(typeof updater === "function" ? updater(rowSelection ?? {}) : updater);
@@ -98,6 +133,7 @@ export function ResponsiveDataTable<T>({
   });
 
   const rows = table.getRowModel().rows;
+  const visibleColumnCount = table.getVisibleLeafColumns().length;
 
   return (
     <div className="space-y-3">
@@ -125,7 +161,7 @@ export function ResponsiveDataTable<T>({
             {loading ? (
               Array.from({ length: 6 }).map((_, i) => (
                 <TableRow key={i} className="hover:bg-transparent">
-                  {allColumns.map((c, j) => (
+                  {table.getVisibleLeafColumns().map((c, j) => (
                     <TableCell key={j} className="py-3 first:pl-4 last:pr-4">
                       <Skeleton className="h-4 w-20" />
                     </TableCell>
@@ -133,18 +169,68 @@ export function ResponsiveDataTable<T>({
                 </TableRow>
               ))
             ) : rows.length ? (
-              rows.map((row) => (
-                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className={cn("py-2.5 first:pl-4 last:pr-4", meta(cell.column.columnDef).className)}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
+              rows.map((row) => {
+                const isOpen = expandable && expanded.has(row.id);
+                const detailsId = `row-details-${row.id}`;
+                return (
+                  <Fragment key={row.id}>
+                    <TableRow
+                      data-state={row.getIsSelected() && "selected"}
+                      className={cn(expandable && "cursor-pointer", isOpen && "border-b-0 bg-muted/30")}
+                      onClick={
+                        expandable
+                          ? (e) => {
+                              const target = e.target as HTMLElement;
+                              // Ignore clicks on controls, and on popups (e.g. a Select) portalled out of the row.
+                              if (!e.currentTarget.contains(target) || target.closest(INTERACTIVE)) return;
+                              toggleExpanded(row.id);
+                            }
+                          : undefined
+                      }
+                    >
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id} className={cn("py-2.5 first:pl-4 last:pr-4", meta(cell.column.columnDef).className)}>
+                          {cell.column.id === "__expand" ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleExpanded(row.id)}
+                              aria-expanded={isOpen}
+                              aria-controls={detailsId}
+                              aria-label={isOpen ? "Hide details" : "Show details"}
+                              className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                            >
+                              <ChevronDown className={cn("size-4 transition-transform", isOpen && "rotate-180")} />
+                            </button>
+                          ) : (
+                            flexRender(cell.column.columnDef.cell, cell.getContext())
+                          )}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                    {isOpen && (
+                      <TableRow id={detailsId} className="bg-muted/30 hover:bg-muted/30">
+                        <TableCell colSpan={visibleColumnCount} className="px-4 pt-1 pb-4 whitespace-normal">
+                          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 pl-10 text-sm xl:grid-cols-4">
+                            {detailColumns.map((c, i) => {
+                              const m = meta(c);
+                              const label = m.label ?? (typeof c.header === "string" ? c.header : "");
+                              return (
+                                <div key={i} className="min-w-0">
+                                  <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</dt>
+                                  <dd className="mt-0.5 break-words">{renderFor(c, row)}</dd>
+                                </div>
+                              );
+                            })}
+                          </dl>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
+                );
+              })
             ) : (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={allColumns.length} className="h-24 text-center text-muted-foreground">
+                <TableCell colSpan={visibleColumnCount} className="h-24 text-center text-muted-foreground">
                   {empty}
                 </TableCell>
               </TableRow>

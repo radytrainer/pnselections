@@ -37,11 +37,17 @@ import {
   isAgeOutOfRange,
 } from "@/features/social-form/derived";
 import { cn } from "@/lib/utils";
+import { formatDob, getAddress, getDob } from "@/features/finalist-report/model";
 
-async function exportFinalistsToExcel(selected: StudentListItem[], waitlisted: StudentListItem[], cycleLabel: string) {
+async function exportFinalistsToExcel(
+  selected: StudentListItem[],
+  waitlisted: StudentListItem[],
+  rejected: StudentListItem[],
+  cycleLabel: string,
+) {
   try {
     const { downloadFinalistWorkbook } = await import("@/features/finalist-report/excel");
-    await downloadFinalistWorkbook(selected, waitlisted, "selected", { cycleLabel });
+    await downloadFinalistWorkbook(selected, waitlisted, "selected", { cycleLabel }, rejected);
   } catch (e) {
     toast.error(e instanceof Error ? e.message : "Couldn't create the Excel file");
   }
@@ -288,7 +294,7 @@ function FinalistTable({
     {
       id: "major",
       header: "Major",
-      meta: { card: "detail" } satisfies ResponsiveColumnMeta<StudentListItem>,
+      meta: { card: "summary", cardCell: (student) => getMajor(student) } satisfies ResponsiveColumnMeta<StudentListItem>,
       cell: ({ row }) => getMajor(row.original) ?? "—",
     },
     {
@@ -303,15 +309,6 @@ function FinalistTable({
         ),
       } satisfies ResponsiveColumnMeta<StudentListItem>,
       cell: ({ row }) => <BacIIGradeCell student={row.original} onSaved={onBacIISaved} />,
-    },
-    {
-      id: "province",
-      header: "Province",
-      meta: {
-        card: "summary",
-        cardCell: (student) => student.provinces?.name_en ?? null,
-      } satisfies ResponsiveColumnMeta<StudentListItem>,
-      cell: ({ row }) => row.original.provinces?.name_en ?? "—",
     },
     {
       id: "ngo",
@@ -343,20 +340,45 @@ function FinalistTable({
           "—"
         ),
     },
+    // ---- Shown when a row is expanded (desktop) / in the card details (phones) ----
     ...(showRejectionReason
       ? [
           {
             id: "rejection_reason",
-            header: "Reason",
-            meta: { card: "detail" } satisfies ResponsiveColumnMeta<StudentListItem>,
+            header: "Rejection Reason",
+            meta: { card: "detail", tableDetail: true } satisfies ResponsiveColumnMeta<StudentListItem>,
             cell: ({ row }) => (
-              <span className="line-clamp-2 max-w-xs whitespace-pre-wrap" title={row.original.committee_decisions?.rejection_reason ?? undefined}>
+              <span className="whitespace-pre-wrap text-red-700">
                 {row.original.committee_decisions?.rejection_reason || "—"}
               </span>
             ),
           } satisfies ColumnDef<StudentListItem>,
         ]
       : []),
+    {
+      id: "dob",
+      header: "DOB",
+      meta: { card: "detail", tableDetail: true } satisfies ResponsiveColumnMeta<StudentListItem>,
+      cell: ({ row }) => formatDob(getDob(row.original)) ?? "—",
+    },
+    {
+      id: "phone",
+      header: "Phone",
+      meta: { card: "detail", tableDetail: true } satisfies ResponsiveColumnMeta<StudentListItem>,
+      cell: ({ row }) => row.original.phone || "—",
+    },
+    {
+      id: "address",
+      header: "Address",
+      meta: { card: "detail", tableDetail: true } satisfies ResponsiveColumnMeta<StudentListItem>,
+      cell: ({ row }) => getAddress(row.original) ?? "—",
+    },
+    {
+      id: "school",
+      header: "School",
+      meta: { card: "detail", tableDetail: true } satisfies ResponsiveColumnMeta<StudentListItem>,
+      cell: ({ row }) => row.original.school_partners?.school_name ?? "—",
+    },
     {
       id: "actions",
       header: "",
@@ -441,7 +463,8 @@ function finalistSearchFields(s: StudentListItem) {
   return [
     `${s.first_name} ${s.last_name}`,
     s.student_code,
-    s.provinces?.name_en,
+    getAddress(s),
+    formatDob(getDob(s)),
     s.school_partners?.school_name,
     s.ngo_partners?.organization_name,
     s.gender,
@@ -550,7 +573,7 @@ export default function FinalistPage() {
             variant="outline"
             size="sm"
             disabled={loading}
-            onClick={() => exportFinalistsToExcel(selected, waitlisted, cycleLabel)}
+            onClick={() => exportFinalistsToExcel(selected, waitlisted, rejected, cycleLabel)}
           >
             <Download className="size-4" />
             Export to Excel
