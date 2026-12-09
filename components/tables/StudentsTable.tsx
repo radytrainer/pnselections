@@ -26,7 +26,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StudentCard } from "@/components/students/StudentCard";
 import { can } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
-import { bulkSoftDeleteStudents, type StudentListItem } from "@/services/studentService";
+import { bulkSoftDeleteStudents, type StudentListItem, type StudentStage } from "@/services/studentService";
 import type { AppRole } from "@/lib/constants";
 
 const metaClass = (meta: unknown) => (meta as StudentColumnMeta | undefined)?.className;
@@ -46,6 +46,7 @@ export function StudentsTable({
   role,
   currentUserId,
   photoUrls,
+  stage,
 }: {
   data: StudentListItem[];
   loading?: boolean;
@@ -59,6 +60,8 @@ export function StudentsTable({
   role: AppRole | null;
   currentUserId: string | null;
   photoUrls?: Record<string, string>;
+  /** Stage tab on the Students page: its own columns and main action. */
+  stage?: StudentStage;
 }) {
   const router = useRouter();
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -91,9 +94,9 @@ export function StudentsTable({
   );
 
   const columns = useMemo(() => {
-    const base = getStudentColumns(onChanged, role, currentUserId, photoUrls);
+    const base = getStudentColumns(onChanged, role, currentUserId, photoUrls, stage);
     return canBulkDelete ? [selectColumn, ...base] : base;
-  }, [onChanged, role, currentUserId, canBulkDelete, selectColumn, photoUrls]);
+  }, [onChanged, role, currentUserId, canBulkDelete, selectColumn, photoUrls, stage]);
 
   const table = useReactTable({
     data,
@@ -289,6 +292,7 @@ export function StudentsTable({
                 selectable={canBulkDelete}
                 selected={row.getIsSelected()}
                 onSelectedChange={(v) => row.toggleSelected(v)}
+                stage={stage}
               />
             ))}
           </ul>

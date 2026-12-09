@@ -9,8 +9,12 @@ import {
   type StudentExamCenter,
   listHomeVisitors,
   getStudentGenderCounts,
+  getStudentStageCounts,
+  STUDENT_STAGES,
   type StudentListItem,
   type StudentGenderCounts,
+  type StudentStage,
+  type StudentStageCounts,
 } from "@/services/studentService";
 import { listProvinces } from "@/services/lookupService";
 import { listNgoFilterOptions, type NgoFilterOption } from "@/services/ngoService";
@@ -20,7 +24,8 @@ import { StudentsTable } from "@/components/tables/StudentsTable";
 import { StudentImportDialog } from "@/components/forms/StudentImportDialog";
 import { StudentExportDialog } from "@/components/students/StudentExportDialog";
 import { CycleSelect } from "@/components/forms/CycleSelect";
-import { Mic, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ClipboardList, HeartHandshake, Mic, Plus, Search, SlidersHorizontal, Trash2, Users, X } from "lucide-react";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -36,7 +41,7 @@ import { RoleGate } from "@/components/layout/RoleGate";
 import { useAuth } from "@/hooks/useAuth";
 import { useCycleFilter } from "@/hooks/useCycleFilter";
 import { useRole } from "@/hooks/useRole";
-import { STUDENT_STATUSES, studentStatusLabel } from "@/lib/constants";
+import { STUDENT_STATUSES, studentStatusLabel, type AppRole } from "@/lib/constants";
 import { can } from "@/lib/rbac";
 import { listInterviewCenters, type InterviewCenter } from "@/services/interviewCenterService";
 import { InterviewCentersDialog } from "@/components/students/InterviewCentersDialog";
@@ -49,7 +54,24 @@ const PAGE_SIZE = 25;
 // means "back" lands on the same page/filters instead of page 1.
 const LIST_STATE_KEY = "students-list-state";
 
+type Tab = "all" | StudentStage;
+
+const TAB_ICONS: Record<Tab, typeof Users> = { all: Users, interview: Mic, application: ClipboardList, social: HeartHandshake };
+
+/** Where each team starts: the step of the pipeline it works on. */
+function defaultTab(role: AppRole | null): { tab: Tab; step: string } {
+  if (role === "interview_team") return { tab: "interview", step: "todo" };
+  if (role === "home_visit_team") return { tab: "social", step: "" };
+  return { tab: "all", step: "" };
+}
+
+function isTab(value: unknown): value is Tab {
+  return value === "all" || (typeof value === "string" && Object.hasOwn(STUDENT_STAGES, value));
+}
+
 type StoredListState = {
+  tab?: Tab;
+  step?: string;
   page: number;
   search: string;
   status: string;
@@ -60,7 +82,7 @@ type StoredListState = {
 
 export default function StudentsPage() {
   const { user } = useAuth();
-  const { role } = useRole();
+  const { role, loading: roleLoading } = useRole();
   const { cycles, cycleId, setCycleId, loading: cyclesLoading } = useCycleFilter();
   // Only the newest request may update the page (an older, slower answer for
   // another cycle/filter must not overwrite it).
@@ -116,12 +138,21 @@ export default function StudentsPage() {
   const [ngoOptions, setNgoOptions] = useState<NgoFilterOption[]>([]);
   const [genderCounts, setGenderCounts] = useState<StudentGenderCounts | null>(null);
   const [restored, setRestored] = useState(false);
+  /** Pipeline tab (null until restored or picked from the role) and its step filter ("" = all steps). */
+  const [tab, setTab] = useState<Tab | null>(null);
+  const [step, setStep] = useState("");
+  const [stageCounts, setStageCounts] = useState<StudentStageCounts | null>(null);
+  const stage = tab && tab !== "all" ? tab : undefined;
 
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(LIST_STATE_KEY);
       if (raw) {
         const saved: Partial<StoredListState> = JSON.parse(raw);
+        if (isTab(saved.tab)) {
+          setTab(saved.tab);
+          setStep(saved.step ?? "");
+        }
         if (saved.page) setPage(saved.page);
         if (saved.search) {
           setSearch(saved.search);
@@ -136,19 +167,43 @@ export default function StudentsPage() {
       // ignore malformed/inaccessible storage — falls back to defaults
     }
     // A link like /students?status=exam_completed (e.g. "students ready for interview") opens filtered.
-    const fromUrl = new URLSearchParams(window.location.search).get("status");
+    const query = new URLSearchParams(window.location.search);
+    const fromUrl = query.get("status");
     if (fromUrl) {
       setStatus(fromUrl);
+      setTab("all");
+      setStep("");
+      setPage(1);
+    }
+    // /students?tab=interview&step=todo opens a pipeline tab.
+    const tabFromUrl = query.get("tab");
+    if (isTab(tabFromUrl)) {
+      setTab(tabFromUrl);
+      setStep(query.get("step") ?? "");
       setPage(1);
     }
     setRestored(true);
   }, []);
 
+  // No saved/linked tab: start on the role's own step of the pipeline.
   useEffect(() => {
-    if (!restored) return;
-    const state: StoredListState = { page, search, status, homeVisitor, provinceId, ngoName };
+    if (!restored || roleLoading || tab !== null) return;
+    const initial = defaultTab(role);
+    setTab(initial.tab);
+    setStep(initial.step);
+  }, [restored, roleLoading, role, tab]);
+
+  function changeTab(next: Tab) {
+    setTab(next);
+    setStep(next === "interview" ? "todo" : "");
+    setPage(1);
+  }
+
+  useEffect(() => {
+    if (!restored || tab === null) return;
+    const state: StoredListState = { tab, step, page, search, status, homeVisitor, provinceId, ngoName };
     sessionStorage.setItem(LIST_STATE_KEY, JSON.stringify(state));
-  }, [restored, page, search, status, homeVisitor, provinceId, ngoName]);
+  }, [restored, tab, step, page, search, status, homeVisitor, provinceId, ngoName]);
 
   useEffect(() => {
     const next = searchInput.trim();
@@ -232,11 +287,15 @@ export default function StudentsPage() {
         cycleId: cycleId || undefined,
         interviewCenterId: interviewCenterId || undefined,
         examCenterId: examCenterId || undefined,
+        stage,
+        step: step || undefined,
       };
       // Students out of the process (failed the exam/interview) are hidden unless asked for.
+      // Stage tabs pick their students themselves (the Interview tab lists its failures).
+      const hideOut = !stage && !showOut;
       const [result, everyone] = await Promise.all([
-        listStudents({ ...filters, page, pageSize: PAGE_SIZE, hideOut: !showOut }),
-        showOut ? null : listStudents({ ...filters, page: 1, pageSize: 1 }),
+        listStudents({ ...filters, page, pageSize: PAGE_SIZE, hideOut }),
+        hideOut ? listStudents({ ...filters, page: 1, pageSize: 1 }) : null,
       ]);
       if (seq !== listSeq.current) return;
       setData(result.data);
@@ -252,15 +311,36 @@ export default function StudentsPage() {
     } finally {
       if (seq === listSeq.current) setLoading(false);
     }
-  }, [page, search, status, homeVisitor, provinceId, ngoIds, cycleId, showOut, interviewCenterId, examCenterId]);
+  }, [page, search, status, homeVisitor, provinceId, ngoIds, cycleId, showOut, interviewCenterId, examCenterId, stage, step]);
 
   useEffect(() => {
-    if (!restored || cyclesLoading) return;
+    if (!restored || cyclesLoading || tab === null) return;
     fetchStudents();
-  }, [restored, cyclesLoading, fetchStudents]);
+  }, [restored, cyclesLoading, tab, fetchStudents]);
 
+  // Tab and step counts: every filter except the tab itself.
+  const stageSeq = useRef(0);
   useEffect(() => {
     if (!restored || cyclesLoading) return;
+    const seq = ++stageSeq.current;
+    getStudentStageCounts({
+      search: search || undefined,
+      status: status || undefined,
+      homeVisitor: homeVisitor || undefined,
+      provinceId: provinceId || undefined,
+      ngoIds,
+      cycleId: cycleId || undefined,
+      interviewCenterId: interviewCenterId || undefined,
+      examCenterId: examCenterId || undefined,
+    })
+      .then((counts) => {
+        if (seq === stageSeq.current) setStageCounts(counts);
+      })
+      .catch(() => {});
+  }, [restored, cyclesLoading, search, status, homeVisitor, provinceId, ngoIds, cycleId, interviewCenterId, examCenterId, data]);
+
+  useEffect(() => {
+    if (!restored || cyclesLoading || tab === null) return;
     const seq = ++countSeq.current;
     getStudentGenderCounts({
       search: search || undefined,
@@ -269,15 +349,17 @@ export default function StudentsPage() {
       provinceId: provinceId || undefined,
       ngoIds,
       cycleId: cycleId || undefined,
-      hideOut: !showOut,
+      hideOut: !stage && !showOut,
       interviewCenterId: interviewCenterId || undefined,
       examCenterId: examCenterId || undefined,
+      stage,
+      step: step || undefined,
     })
       .then((counts) => {
         if (seq === countSeq.current) setGenderCounts(counts);
       })
       .catch(() => {});
-  }, [restored, cyclesLoading, search, status, homeVisitor, provinceId, ngoIds, cycleId, showOut, interviewCenterId, examCenterId]);
+  }, [restored, cyclesLoading, tab, search, status, homeVisitor, provinceId, ngoIds, cycleId, showOut, interviewCenterId, examCenterId, stage, step]);
 
   const selectTriggerClass = "w-full lg:w-44";
 
@@ -291,7 +373,7 @@ export default function StudentsPage() {
               <>
                 <span>
                   <span className="font-medium text-foreground tabular-nums">{genderCounts.total}</span>{" "}
-                  {activeFilterCount > 0 ? "matching" : "total"}
+                  {activeFilterCount > 0 || stage ? "matching" : "total"}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-sky-500" aria-hidden />
@@ -312,7 +394,7 @@ export default function StudentsPage() {
               "All students across the active selection pipeline."
             )}
           </p>
-          {(hiddenOut > 0 || showOut) && status !== "eliminated" && (
+          {!stage && (hiddenOut > 0 || showOut) && status !== "eliminated" && (
             <p className="text-xs text-muted-foreground">
               {showOut
                 ? "Showing students who failed the written exam or the interview."
@@ -355,9 +437,12 @@ export default function StudentsPage() {
                 cycleId: cycleId || undefined,
                 interviewCenterId: interviewCenterId || undefined,
                 examCenterId: examCenterId || undefined,
-                hideOut: !showOut,
+                hideOut: !stage && !showOut,
+                stage,
+                step: step || undefined,
               }}
               filtersText={[
+                stage && `${STUDENT_STAGES[stage].label}${step ? `: ${(STUDENT_STAGES[stage].steps as Record<string, string>)[step] ?? step}` : ""}`,
                 search && `Search “${search}”`,
                 status && `Status: ${studentStatusLabel(status)}`,
                 provinceId && `Province: ${provinces.find((p) => p.id === provinceId)?.name_en ?? ""}`,
@@ -365,7 +450,7 @@ export default function StudentsPage() {
                 ngoName && `NGO: ${ngoName}`,
                 examCenterId && `Exam center: ${examCenterId === "__none__" ? "none" : (examCenters.find((c) => c.id === examCenterId)?.name ?? "")}`,
                 interviewCenterId && `Interview center: ${interviewCenterId === "__none__" ? "none" : (interviewCenters.find((c) => c.id === interviewCenterId)?.name ?? "")}`,
-                !showOut && hiddenOut > 0 && "Students who failed the exam or interview left out",
+                !stage && !showOut && hiddenOut > 0 && "Students who failed the exam or interview left out",
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -398,6 +483,56 @@ export default function StudentsPage() {
             </Link>
           </div>
         </RoleGate>
+      </div>
+
+      <div className="space-y-2">
+        <div className="-mx-1 overflow-x-auto px-1">
+          <Tabs value={tab ?? ""} onValueChange={(value) => isTab(value) && changeTab(value)}>
+            <TabsList>
+              {(["all", ...Object.keys(STUDENT_STAGES)] as Tab[]).map((t) => {
+                const Icon = TAB_ICONS[t];
+                const count = stageCounts?.[t];
+                return (
+                  <TabsTrigger key={t} value={t} className="gap-1.5 px-2.5">
+                    <Icon className="size-4" />
+                    {t === "all" ? "All students" : STUDENT_STAGES[t].label}
+                    {count != null && (
+                      <span className="rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground tabular-nums">{count}</span>
+                    )}
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+          </Tabs>
+        </div>
+        {stage && (
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`${STUDENT_STAGES[stage].label} step`}>
+            {[["", "All"], ...Object.entries(STUDENT_STAGES[stage].steps)].map(([value, label]) => {
+              const count = stageCounts?.[value ? `${stage}.${value}` : stage];
+              const active = step === value;
+              return (
+                <Button
+                  key={value || "all"}
+                  type="button"
+                  size="sm"
+                  variant={active ? "default" : "outline"}
+                  className="h-7 rounded-full px-3 text-xs"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setStep(value);
+                    setPage(1);
+                  }}
+                >
+                  {label}
+                  {count != null && <span className={cn("tabular-nums", active ? "opacity-80" : "text-muted-foreground")}>{count}</span>}
+                </Button>
+              );
+            })}
+            {stage === "social" && (
+              <span className="text-xs text-muted-foreground">Students who passed the interview; an amber note marks an application not yet submitted.</span>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
@@ -657,6 +792,7 @@ export default function StudentsPage() {
         role={role}
         currentUserId={myUserId}
         photoUrls={photoUrls}
+        stage={stage}
       />
     </div>
   );

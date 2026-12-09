@@ -18,10 +18,39 @@ function listSelect(visitorParam?: string) {
   const visitorFilter = visitorParam ? ` and sa.visitor_name = ${visitorParam}` : "";
   return `s.*, ${PROVINCE}, ${SCHOOL}, ${NGO},
     ${toOne("committee_decisions", "cd", ["decision", "poor_level"], "cd.student_id = s.id", "committee_decisions")},
-    ${toMany("social_assessments", "sa", ["visitor_id", "visitor_name", "visit_number"], `sa.student_id = s.id${visitorFilter}`, "social_assessments")},
+    ${toMany("social_assessments", "sa", ["visitor_id", "visitor_name", "visit_number", "visit_date", "final_score", "category"], `sa.student_id = s.id${visitorFilter}`, "social_assessments")},
     ${DOCUMENTS},
+    ${toOne("interviews", "i", ["recommendation", "interview_date"], "i.student_id = s.id", "interview_summary")},
+    ${toOne("scholarship_applications", "a", ["created_at", "submitted_at", "link_open", "expires_at"], "a.student_id = s.id", "application_summary")},
     (select ic.name from interview_centers ic where ic.id = s.interview_center_id) as interview_center_name,
     student_exam_center_id(s.id) as exam_center_id, student_exam_center_name(s.id) as exam_center_name`;
+}
+
+// Pipeline stages for the Students page tabs (same rules as lib/constants
+// isOutOfProcess / hasPassedInterview and applications.ts PASSED_INTERVIEW_SQL).
+const OUT_OF_PROCESS = "(s.status = 'eliminated' and (s.elimination_reason like 'Did not pass the written exam%' or s.elimination_reason = 'Did not pass the Motivation Interview'))";
+const INTERVIEW_TODO = "s.status = 'exam_completed'";
+const INTERVIEW_FAILED = "(s.status = 'eliminated' and s.elimination_reason = 'Did not pass the Motivation Interview')";
+const PASSED_INTERVIEW = `(s.status not in ('registered', 'exam_completed') and not ${OUT_OF_PROCESS})`;
+const HAS_APPLICATION = "exists (select 1 from scholarship_applications a where a.student_id = s.id)";
+const APPLICATION_SUBMITTED = "exists (select 1 from scholarship_applications a where a.student_id = s.id and a.submitted_at is not null)";
+const HAS_SOCIAL_FORM = "exists (select 1 from social_assessments sa where sa.student_id = s.id)";
+
+const STAGE_STEPS = {
+  interview: { todo: INTERVIEW_TODO, passed: PASSED_INTERVIEW, failed: INTERVIEW_FAILED },
+  application: {
+    none: `${PASSED_INTERVIEW} and not ${HAS_APPLICATION}`,
+    open: `${PASSED_INTERVIEW} and ${HAS_APPLICATION} and not ${APPLICATION_SUBMITTED}`,
+    submitted: `${PASSED_INTERVIEW} and ${APPLICATION_SUBMITTED}`,
+  },
+  social: { todo: `${PASSED_INTERVIEW} and not ${HAS_SOCIAL_FORM}`, done: `${PASSED_INTERVIEW} and ${HAS_SOCIAL_FORM}` },
+} as const;
+type Stage = keyof typeof STAGE_STEPS;
+
+function stageCondition(stage: Stage, step?: string): string {
+  const steps: Record<string, string> = STAGE_STEPS[stage];
+  if (step && steps[step]) return `(${steps[step]})`;
+  return `(${Object.values(steps).map((c) => `(${c})`).join(" or ")})`;
 }
 
 type ListFilters = {
@@ -38,6 +67,9 @@ type ListFilters = {
   interviewCenterId?: string;
   /** The written-exam center (via the linked exam candidate, migration 0060), or "__none__". */
   examCenterId?: string;
+  /** Students page tab: interview / application / social, optionally narrowed by `step`. */
+  stage?: Stage;
+  step?: string;
 };
 
 function readFilters(req: Request): ListFilters {
@@ -53,6 +85,8 @@ function readFilters(req: Request): ListFilters {
     hideOut: qs(req, "hideOut") === "1",
     interviewCenterId: qs(req, "interviewCenterId"),
     examCenterId: qs(req, "examCenterId"),
+    stage: ((stage) => (stage && Object.hasOwn(STAGE_STEPS, stage) ? (stage as Stage) : undefined))(qs(req, "stage")),
+    step: qs(req, "step"),
   };
 }
 
@@ -67,10 +101,11 @@ function filterConditions(filters: ListFilters, params: Params, { includeGender 
   else if (filters.interviewCenterId && isUuid(filters.interviewCenterId)) where.push(`s.interview_center_id = ${params.add(filters.interviewCenterId)}`);
   if (filters.examCenterId === "__none__") where.push("student_exam_center_id(s.id) is null");
   else if (filters.examCenterId && isUuid(filters.examCenterId)) where.push(`student_exam_center_id(s.id) = ${params.add(filters.examCenterId)}`);
-  // Same rule as lib/constants isOutOfProcess.
-  if (filters.hideOut && filters.status !== "eliminated") {
-    where.push("not (s.status = 'eliminated' and (s.elimination_reason like 'Did not pass the written exam%' or s.elimination_reason = 'Did not pass the Motivation Interview'))");
+  // Same rule as lib/constants isOutOfProcess. The Interview tab lists its failures on purpose.
+  if (filters.hideOut && filters.status !== "eliminated" && filters.stage !== "interview") {
+    where.push(`not ${OUT_OF_PROCESS}`);
   }
+  if (filters.stage) where.push(stageCondition(filters.stage, filters.step));
   if (includeGender && filters.gender) where.push(`s.gender = ${params.add(filters.gender)}`);
   let visitorParam: string | undefined;
   if (filters.homeVisitor) {
@@ -137,6 +172,22 @@ studentsRouter.get("/gender-counts", async (req, res) => {
     );
   });
   res.json(counts);
+});
+
+/** How many students each Students page tab (and each of its steps) holds, under the other filters. */
+studentsRouter.get("/stage-counts", async (req, res) => {
+  const filters = { ...readFilters(req), stage: undefined, step: undefined, hideOut: false };
+  const row = await asUser(req, (db) => {
+    const params = new Params();
+    const { where } = filterConditions(filters, params);
+    const counts = [`count(*) filter (where not ${OUT_OF_PROCESS}) as "all"`];
+    for (const [stage, steps] of Object.entries(STAGE_STEPS)) {
+      counts.push(`count(*) filter (where ${stageCondition(stage as Stage)}) as "${stage}"`);
+      for (const [step, condition] of Object.entries(steps)) counts.push(`count(*) filter (where ${condition}) as "${stage}.${step}"`);
+    }
+    return db.one<Record<string, string | number>>(`select ${counts.join(", ")} from students s where ${where}`, params.values);
+  });
+  res.json(Object.fromEntries(Object.entries(row ?? {}).map(([k, v]) => [k, Number(v)])));
 });
 
 studentsRouter.get("/home-visitors", async (req, res) => {

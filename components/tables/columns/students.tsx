@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { ColumnDef } from "@tanstack/react-table";
-import { ClipboardList, Eye, FileDown, Gavel, HeartHandshake, Mic, School, MoreHorizontal, Pencil, Send, Trash2 } from "lucide-react";
+import { AlertTriangle, ClipboardList, Eye, FileDown, Gavel, HeartHandshake, Mic, School, MoreHorizontal, Pencil, Send, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -27,7 +27,8 @@ import {
 } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { pickLatestPhotoPath } from "@/lib/storage";
-import { softDeleteStudent, type StudentListItem } from "@/services/studentService";
+import { softDeleteStudent, type StudentListItem, type StudentStage } from "@/services/studentService";
+import { CATEGORY_BADGE_CLASSES, CATEGORY_LABELS } from "@/features/social-form/scoring";
 import { sendToCommittee } from "@/services/committeeService";
 import { ApplicationLinkDialog } from "@/components/applications/ApplicationLinkDialog";
 
@@ -318,6 +319,173 @@ export function StudentActions({
 }
 
 // ---------------------------------------------------------------------------
+// Stage tabs (Interview / Application form / Social form) building blocks
+// ---------------------------------------------------------------------------
+
+export function shortDate(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const d = new Date(value.length === 10 ? `${value}T00:00:00` : value);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** The most recent home visit (highest visit number), if any. */
+export function latestVisit(s: StudentListItem) {
+  const visits = s.social_assessments;
+  return visits.length === 0 ? null : visits.reduce((a, b) => (b.visit_number > a.visit_number ? b : a));
+}
+
+const INTERVIEW_RESULT: Record<string, { label: string; className: string }> = {
+  A1: { label: "Passed · A1", className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" },
+  A2: { label: "Passed · A2", className: "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300" },
+  not_recommended: { label: "Failed", className: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300" },
+};
+
+/** Interview outcome: A1/A2/failed with its date, "To do" before the interview. */
+export function InterviewResult({ student: s }: { student: StudentListItem }) {
+  const rec = s.interview_summary?.recommendation;
+  const result = rec
+    ? INTERVIEW_RESULT[rec]
+    : s.status === "exam_completed"
+      ? null
+      : s.status === "eliminated" && s.elimination_reason === "Did not pass the Motivation Interview"
+        ? INTERVIEW_RESULT.not_recommended
+        : { label: "Passed", className: INTERVIEW_RESULT.A1.className };
+  if (!result) return <Badge variant="outline" className="text-muted-foreground">To do</Badge>;
+  const date = shortDate(s.interview_summary?.interview_date);
+  return (
+    <div className="space-y-0.5">
+      <Badge className={result.className}>{result.label}</Badge>
+      {date && <p className="text-xs text-muted-foreground">{date}</p>}
+    </div>
+  );
+}
+
+/** Application link state: no link yet / link sent (open, closed or expired) / submitted. */
+export function ApplicationState({ student: s, compact = false }: { student: StudentListItem; compact?: boolean }) {
+  const a = s.application_summary;
+  if (a?.submitted_at) {
+    return (
+      <div className="space-y-0.5">
+        <Badge className="bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">Submitted</Badge>
+        {!compact && <p className="text-xs text-muted-foreground">{shortDate(a.submitted_at)}</p>}
+      </div>
+    );
+  }
+  if (compact) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+        <AlertTriangle className="size-3.5" /> Application not submitted
+      </span>
+    );
+  }
+  if (!a) return <Badge variant="outline" className="text-muted-foreground">No link yet</Badge>;
+  const expired = a.expires_at && new Date(a.expires_at) < new Date();
+  return (
+    <div className="space-y-0.5">
+      <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+        {!a.link_open ? "Link closed" : expired ? "Link expired" : "Link sent"}
+      </Badge>
+      <p className="text-xs text-muted-foreground">{shortDate(a.created_at)}</p>
+    </div>
+  );
+}
+
+/** Latest home visit: score and category, or "To visit". */
+export function SocialResult({ student: s }: { student: StudentListItem }) {
+  const v = latestVisit(s);
+  if (!v) return <Badge variant="outline" className="text-muted-foreground">To visit</Badge>;
+  return (
+    <div className="space-y-0.5">
+      {v.category ? <Badge className={CATEGORY_BADGE_CLASSES[v.category]}>{CATEGORY_LABELS[v.category]}</Badge> : <Empty />}
+      {v.final_score != null && <p className="text-xs text-muted-foreground tabular-nums">Score {v.final_score}</p>}
+    </div>
+  );
+}
+
+/** The one action each stage tab is about: open the interview form, the application link/QR, or the social form. */
+export function StageAction({ student: s, stage, role }: { student: StudentListItem; stage: StudentStage; role: AppRole | null }) {
+  const [open, setOpen] = useState(false);
+  const btn = cn(buttonVariants({ variant: "outline", size: "sm" }), "h-8 gap-1.5");
+  if (stage === "interview") {
+    if (!can(role, "enterInterviewScores")) return null;
+    const done = s.status !== "exam_completed";
+    return (
+      <Link href={`/students/${s.id}/interview`} className={cn(btn, "text-violet-700 dark:text-violet-300")}>
+        <Mic className="size-4" />
+        {done ? "View interview" : "Interview"}
+      </Link>
+    );
+  }
+  if (stage === "application") {
+    if (!can(role, "manageApplicationLinks")) return null;
+    return (
+      <>
+        <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-emerald-700 dark:text-emerald-300" onClick={() => setOpen(true)}>
+          <ClipboardList className="size-4" />
+          {s.application_summary?.submitted_at ? "View answers" : s.application_summary ? "Link & QR" : "Create link"}
+        </Button>
+        <ApplicationLinkDialog student={s} open={open} onOpenChange={setOpen} canManage />
+      </>
+    );
+  }
+  return (
+    <Link href={`/students/${s.id}/social-form`} className={cn(btn, "text-pink-700 dark:text-pink-300")}>
+      <HeartHandshake className="size-4" />
+      {s.social_assessments.length > 0 ? "Social form" : "Start visit"}
+    </Link>
+  );
+}
+
+function stageColumns(stage: StudentStage): ColumnDef<StudentListItem>[] {
+  if (stage === "interview") {
+    return [
+      {
+        id: "interview_center",
+        header: "Interview Center",
+        cell: ({ row }) => (
+          <div className="leading-tight">
+            {row.original.interview_center_name ?? <Empty />}
+            {row.original.exam_center_name && (
+              <p className="flex items-center gap-1 text-xs text-muted-foreground" title="Exam center">
+                <School className="size-3" /> {row.original.exam_center_name}
+              </p>
+            )}
+          </div>
+        ),
+      },
+      { id: "interview_result", header: "Interview Result", cell: ({ row }) => <InterviewResult student={row.original} /> },
+    ];
+  }
+  if (stage === "application") {
+    return [
+      { id: "interview_result", header: "Interview", cell: ({ row }) => <InterviewResult student={row.original} /> },
+      { id: "application", header: "Application Form", cell: ({ row }) => <ApplicationState student={row.original} /> },
+    ];
+  }
+  return [
+    {
+      id: "home_visitor",
+      header: "Home Visitor",
+      cell: ({ row }) => {
+        const v = latestVisit(row.original);
+        return (
+          <div className="leading-tight">
+            {v?.visitor_name ? <span className="truncate">{v.visitor_name}</span> : <Empty />}
+            {v?.visit_date && <p className="text-xs text-muted-foreground">{shortDate(v.visit_date)}</p>}
+          </div>
+        );
+      },
+    },
+    { id: "social_result", header: "Social Result", cell: ({ row }) => <SocialResult student={row.original} /> },
+    {
+      id: "application",
+      header: "Application",
+      cell: ({ row }) => <ApplicationState student={row.original} compact />,
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------------
 // Desktop table columns
 // ---------------------------------------------------------------------------
 
@@ -326,7 +494,30 @@ export function getStudentColumns(
   role: AppRole | null,
   currentUserId: string | null,
   photoUrls: Record<string, string> = {},
+  /** A stage tab shows its own columns and main action instead of the full overview. */
+  stage?: StudentStage,
 ): ColumnDef<StudentListItem>[] {
+  if (stage) {
+    const all = getStudentColumns(onChanged, role, currentUserId, photoUrls);
+    const pick = (id: string) => all.find((c) => c.id === id || ("accessorKey" in c && c.accessorKey === id))!;
+    return [
+      pick("name"),
+      pick("gender"),
+      pick("location"),
+      ...stageColumns(stage),
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        meta: { className: "w-px text-right" } satisfies StudentColumnMeta,
+        cell: ({ row }) => (
+          <div className="flex items-center justify-end gap-1">
+            <StageAction student={row.original} stage={stage} role={role} />
+            <StudentActions student={row.original} role={role} currentUserId={currentUserId} onChanged={onChanged} />
+          </div>
+        ),
+      },
+    ];
+  }
   return [
     {
       id: "name",

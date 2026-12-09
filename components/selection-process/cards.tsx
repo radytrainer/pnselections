@@ -536,7 +536,7 @@ export function InterviewCentersCard({ stats, cycleId, canEdit, onSaved }: CardP
         <div className="flex flex-wrap items-end justify-between gap-3">
           <Metric value={s.applicants_eligible} label="Eligible for interview (passed the written exam)" tone="success" emphasis />
           {s.applicants_eligible > 0 && (
-            <Link href="/students?status=exam_completed" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+            <Link href="/students?tab=interview&step=todo" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
               View students ready for interview <ArrowRight className="size-4" />
             </Link>
           )}

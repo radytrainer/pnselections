@@ -15,6 +15,10 @@ export type StudentListItem = Student & {
     district: string | null;
     province: string | null;
   } | null;
+  /** Students list: the interview record's outcome, if interviewed. */
+  interview_summary?: { recommendation: "A1" | "A2" | "not_recommended" | null; interview_date: string | null } | null;
+  /** Students list: the scholarship application link (0068), if one was created. */
+  application_summary?: { created_at: string; submitted_at: string | null; link_open: boolean; expires_at: string | null } | null;
   /** Name of the student's interview center (migration 0058), if assigned. */
   interview_center_name?: string | null;
   /** Written-exam center, from the linked exam candidate (migration 0060). */
@@ -34,6 +38,10 @@ export type StudentListItem = Student & {
     visitor_id: string | null;
     visitor_name: string | null;
     visit_number: number;
+    /** Students list only. */
+    visit_date?: string | null;
+    final_score?: number | null;
+    category?: "very_poor" | "poor" | "medium" | "relatively_well_off" | null;
     age?: number | null;
     major?: "science" | "social_science" | null;
     poverty_certificate?: string | null;
@@ -81,6 +89,9 @@ export type StudentFilters = {
   interviewCenterId?: string;
   /** A written-exam center id, or "__none__" for students without one. */
   examCenterId?: string;
+  /** Students page tab, optionally narrowed by a step of that stage (see STUDENT_STAGES). */
+  stage?: StudentStage;
+  step?: string;
   page?: number;
   pageSize?: number;
 };
@@ -97,7 +108,24 @@ function filterQuery(filters: Omit<StudentFilters, "page" | "pageSize">) {
     hideOut: filters.hideOut ? "1" : undefined,
     interviewCenterId: filters.interviewCenterId,
     examCenterId: filters.examCenterId,
+    stage: filters.stage,
+    step: filters.stage ? filters.step : undefined,
   };
+}
+
+/** Students page tabs after "All students", in pipeline order, each with its steps (the API's STAGE_STEPS). */
+export const STUDENT_STAGES = {
+  interview: { label: "Interview", steps: { todo: "To do", passed: "Passed", failed: "Failed" } },
+  application: { label: "Application form", steps: { none: "No link yet", open: "Link sent", submitted: "Submitted" } },
+  social: { label: "Social form", steps: { todo: "To visit", done: "Visited" } },
+} as const;
+export type StudentStage = keyof typeof STUDENT_STAGES;
+
+/** Students per tab ("all", "interview", …) and per step ("interview.todo", …), under the other filters. */
+export type StudentStageCounts = Record<string, number>;
+
+export function getStudentStageCounts(filters: Omit<StudentFilters, "page" | "pageSize" | "stage" | "step" | "hideOut">) {
+  return api.get<StudentStageCounts>("/api/v1/students/stage-counts", filterQuery(filters));
 }
 
 export type StudentExamCenter = { id: string; name: string; students: number };

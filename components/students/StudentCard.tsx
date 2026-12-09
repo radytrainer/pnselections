@@ -6,7 +6,11 @@ import { ChevronDown, Mic, School } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { buttonVariants } from "@/components/ui/button";
 import {
+  ApplicationState,
   Empty,
+  InterviewResult,
+  SocialResult,
+  StageAction,
   GENDER_LABEL,
   PoorLevelBadge,
   StudentActions,
@@ -16,7 +20,7 @@ import {
 } from "@/components/tables/columns/students";
 import type { AppRole } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import type { StudentListItem } from "@/services/studentService";
+import type { StudentListItem, StudentStage } from "@/services/studentService";
 
 /**
  * Phone/tablet version of a Students table row: the essentials (photo, name,
@@ -32,6 +36,7 @@ export function StudentCard({
   selectable,
   selected,
   onSelectedChange,
+  stage,
 }: {
   student: StudentListItem;
   photoUrls: Record<string, string>;
@@ -41,6 +46,8 @@ export function StudentCard({
   selectable: boolean;
   selected: boolean;
   onSelectedChange: (next: boolean) => void;
+  /** Students page stage tab: show that stage's result and main action. */
+  stage?: StudentStage;
 }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
@@ -83,8 +90,19 @@ export function StudentCard({
 
           {/* Always visible: what you scan the list for */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-            <StudentStatusBadge student={s} />
-            {hasPoorLevel && (
+            {stage === "interview" ? (
+              <InterviewResult student={s} />
+            ) : stage === "application" ? (
+              <ApplicationState student={s} />
+            ) : stage === "social" ? (
+              <>
+                <SocialResult student={s} />
+                <ApplicationState student={s} compact />
+              </>
+            ) : (
+              <StudentStatusBadge student={s} />
+            )}
+            {!stage && hasPoorLevel && (
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 Poor level <PoorLevelBadge student={s} />
               </span>
@@ -126,7 +144,8 @@ export function StudentCard({
       )}
 
       {/* Always visible: the actions field teams use most */}
-      <div className="border-t px-3 py-2">
+      <div className="space-y-2 border-t px-3 py-2">
+        {stage && <StageAction student={s} stage={stage} role={role} />}
         <StudentActions student={s} role={role} currentUserId={currentUserId} onChanged={onChanged} variant="labeled" />
       </div>
     </li>
