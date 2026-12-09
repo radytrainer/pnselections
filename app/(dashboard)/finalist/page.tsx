@@ -47,7 +47,7 @@ async function exportFinalistsToExcel(
 ) {
   try {
     const { downloadFinalistWorkbook } = await import("@/features/finalist-report/excel");
-    await downloadFinalistWorkbook(selected, waitlisted, "selected", { cycleLabel }, rejected);
+    await downloadFinalistWorkbook(selected, waitlisted, "selected", { cycleLabel }, rejected, { listsOnly: true });
   } catch (e) {
     toast.error(e instanceof Error ? e.message : "Couldn't create the Excel file");
   }
@@ -85,11 +85,12 @@ function BacIIGradeText({ grade }: { grade: BacIIGrade | null }) {
 function BacIIGradeCell({
   student,
   onSaved,
+  canEdit,
 }: {
   student: StudentListItem;
   onSaved: (studentId: string, grade: BacIIGrade | null) => void;
+  canEdit: boolean;
 }) {
-  const { role } = useRole();
   const [grade, setGrade] = useState<BacIIGrade | null>(student.bac_ii_grade ?? null);
   const [saving, setSaving] = useState(false);
 
@@ -97,7 +98,7 @@ function BacIIGradeCell({
     setGrade(student.bac_ii_grade ?? null);
   }, [student.bac_ii_grade]);
 
-  if (!can(role, "createEditStudents")) return <BacIIGradeText grade={grade} />;
+  if (!canEdit) return <BacIIGradeText grade={grade} />;
 
   const change = async (next: string | null) => {
     const value = !next || next === NO_GRADE ? null : (next as BacIIGrade);
@@ -212,6 +213,9 @@ function FinalistTable({
   showRejectionReason?: boolean;
 }) {
   const [rejecting, setRejecting] = useState<StudentListItem | null>(null);
+  // Once per table, not per row: hundreds of BacII cells each reading the role was most of the render cost.
+  const { role } = useRole();
+  const canEditBacII = can(role, "createEditStudents");
 
   const handleSendBack = async (student: StudentListItem) => {
     if (
@@ -304,11 +308,11 @@ function FinalistTable({
         card: "summary",
         cardCell: (student) => (
           <>
-            BacII <BacIIGradeCell student={student} onSaved={onBacIISaved} />
+            BacII <BacIIGradeCell student={student} onSaved={onBacIISaved} canEdit={canEditBacII} />
           </>
         ),
       } satisfies ResponsiveColumnMeta<StudentListItem>,
-      cell: ({ row }) => <BacIIGradeCell student={row.original} onSaved={onBacIISaved} />,
+      cell: ({ row }) => <BacIIGradeCell student={row.original} onSaved={onBacIISaved} canEdit={canEditBacII} />,
     },
     {
       id: "ngo",

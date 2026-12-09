@@ -26,6 +26,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StudentCard } from "@/components/students/StudentCard";
 import { can } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
+import { useIsDesktop } from "@/hooks/useIsDesktop";
 import { bulkSoftDeleteStudents, type StudentListItem, type StudentStage } from "@/services/studentService";
 import type { AppRole } from "@/lib/constants";
 
@@ -66,6 +67,7 @@ export function StudentsTable({
   const router = useRouter();
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [deleting, setDeleting] = useState(false);
+  const isDesktop = useIsDesktop();
 
   const canBulkDelete = can(role, "createEditStudents");
 
@@ -177,6 +179,7 @@ export function StudentsTable({
       )}
 
       {/* Desktop: full table */}
+      {isDesktop && (
       <div className="hidden lg:block">
       <Table>
         <TableHeader className="bg-muted/40">
@@ -254,8 +257,10 @@ export function StudentsTable({
         </TableBody>
       </Table>
       </div>
+      )}
 
       {/* Phone / tablet: cards with the essentials; details expand on tap */}
+      {!isDesktop && (
       <div className="space-y-2 lg:hidden">
         {canBulkDelete && !loading && rows.length > 0 && (
           <label className="flex w-fit items-center gap-2 px-1 text-sm text-muted-foreground">
@@ -300,6 +305,7 @@ export function StudentsTable({
           <div className="rounded-xl border bg-card px-4 py-12">{emptyState}</div>
         )}
       </div>
+      )}
 
       <div className="flex flex-col gap-2 rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between lg:rounded-none lg:border-0 lg:border-t lg:bg-transparent">
         <span>

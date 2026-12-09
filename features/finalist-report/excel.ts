@@ -288,9 +288,13 @@ function buildList(
   logoId: number,
   { withRejectionReason = false } = {},
 ) {
-  const columns: readonly { key: keyof ReturnType<typeof fullStudentRow>; header: string; width: number }[] = withRejectionReason
-    ? [...FULL_STUDENT_COLUMNS, REJECTION_REASON_COLUMN]
-    : FULL_STUDENT_COLUMNS;
+  type Column = { key: keyof ReturnType<typeof fullStudentRow> | "no"; header: string; width: number };
+  // A running "No." first, so a printed list can be read out and ticked off.
+  const columns: readonly Column[] = [
+    { key: "no", header: "No.", width: 6 },
+    ...FULL_STUDENT_COLUMNS,
+    ...(withRejectionReason ? [REJECTION_REASON_COLUMN] : []),
+  ];
   const last = columns.length;
   ws.columns = columns.map((c) => ({ width: c.width }));
   ws.views = [{ state: "frozen", ySplit: 7, showGridLines: false }];
@@ -314,14 +318,14 @@ function buildList(
     totalsRow: false,
     style: { theme: "TableStyleMedium2", showRowStripes: true },
     columns: columns.map((c) => ({ name: c.header, filterButton: true })),
-    rows: students.map((s) => {
+    rows: students.map((s, i) => {
       const row = fullStudentRow(s);
-      return columns.map((c) => row[c.key] ?? "");
+      return columns.map((c) => (c.key === "no" ? i + 1 : (row[c.key] ?? "")));
     }),
   });
   ws.getRow(7).height = 22;
   const col = (key: string) => columns.findIndex((c) => c.key === key) + 1;
-  const centered = ["dob", "age", "bacII", "poorLevel"].map(col);
+  const centered = ["no", "dob", "age", "bacII", "poorLevel"].map(col);
   const bacCol = col("bacII");
   const reasonCol = col("rejectionReason");
   for (let r = 8; r < 8 + students.length; r++) {
@@ -343,19 +347,23 @@ export async function downloadFinalistWorkbook(
   meta: ExportMeta,
   /** Adds a Rejected List sheet (with each student's rejection reason) when given. */
   rejected?: StudentListItem[],
+  /** Student lists only (Finalists page export): no Dashboard/Breakdowns report sheets. */
+  { listsOnly = false }: { listsOnly?: boolean } = {},
 ) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = "Scholarship Selection Tracker";
   wb.company = "Passerelles numériques Cambodia";
-  wb.title = `Finalists report — ${meta.cycleLabel}`;
+  wb.title = `${listsOnly ? "Finalists" : "Finalists report"} — ${meta.cycleLabel}`;
   wb.created = meta.generatedAt ?? new Date();
 
   const logoId = wb.addImage({ base64: await dataUrl("/brand/pn-logo-white.png"), extension: "png" });
   const data = listFor(view, selected, waitlisted);
 
-  buildDashboard(wb.addWorksheet("Dashboard", { properties: { tabColor: { argb: argb(BRAND.navy) } } }), wb, data, view, meta, logoId);
-  buildBreakdowns(wb.addWorksheet("Breakdowns", { properties: { tabColor: { argb: argb(BRAND.cyan) } } }), data, view, meta, logoId);
+  if (!listsOnly) {
+    buildDashboard(wb.addWorksheet("Dashboard", { properties: { tabColor: { argb: argb(BRAND.navy) } } }), wb, data, view, meta, logoId);
+    buildBreakdowns(wb.addWorksheet("Breakdowns", { properties: { tabColor: { argb: argb(BRAND.cyan) } } }), data, view, meta, logoId);
+  }
   buildList(wb.addWorksheet("Main List", { properties: { tabColor: { argb: argb(BRAND.orange) } } }), "Main List", selected, meta, logoId);
   buildList(wb.addWorksheet("Waiting List", { properties: { tabColor: { argb: argb(BRAND.muted) } } }), "Waiting List", waitlisted, meta, logoId);
   if (rejected) {
@@ -370,7 +378,10 @@ export async function downloadFinalistWorkbook(
   const a = document.createElement("a");
   a.href = url;
   const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-  a.download = `finalists-report-${slug(meta.cycleLabel)}-${slug(VIEW_LABELS[view])}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  const date = new Date().toISOString().slice(0, 10);
+  a.download = listsOnly
+    ? `finalists-${slug(meta.cycleLabel)}-${date}.xlsx`
+    : `finalists-report-${slug(meta.cycleLabel)}-${slug(VIEW_LABELS[view])}-${date}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();

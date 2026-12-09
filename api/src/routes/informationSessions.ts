@@ -91,6 +91,27 @@ informationSessionsRouter.get("/information-sessions", async (req, res) => {
   );
 });
 
+/**
+ * Information Sessions Report: every registration of the cycle, without names
+ * or contact details (only what the report counts). Sessions come from the list route.
+ */
+informationSessionsRouter.get("/information-sessions/report-data", async (req, res) => {
+  const cycleId = qs(req, "cycleId");
+  if (!cycleId || !uuid.safeParse(cycleId).success) throw badRequest("cycleId is required");
+  res.json(
+    await asUser(req, (db) =>
+      db.rows(
+        `select r.session_id, r.gender, r.dob, r.grade, r.high_school, r.from_ngo, r.ngo_name, r.created_at,
+           (r.candidate_id is not null) as added,
+           (select p.name_en from provinces p where p.id = r.province_id) as province_name,
+           (select ec.name from exam_centers ec where ec.id = r.exam_center_id) as exam_center_name
+         from is_registrations r where r.cycle_id = $1`,
+        [cycleId],
+      ),
+    ),
+  );
+});
+
 informationSessionsRouter.post("/information-sessions", async (req, res) => {
   const input = z.object({ cycleId: uuid, ...sessionFields }).parse(req.body);
   const row = await asUser(req, async (db) => {

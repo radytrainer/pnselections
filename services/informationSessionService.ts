@@ -215,3 +215,22 @@ export async function submitPublicRegistration(token: string, values: PublicRegi
   if (!r.ok && r.status !== 200) throw new Error("Couldn't send the form. Check your internet connection and try again.");
   return r.json();
 }
+
+/** One registration as the Information Sessions Report counts it (no names or contact details). */
+export type IsReportRegistration = {
+  session_id: string;
+  gender: "male" | "female" | "lgbtqia+";
+  dob: string | null;
+  grade: string | null;
+  high_school: string | null;
+  from_ngo: boolean | null;
+  ngo_name: string | null;
+  created_at: string;
+  added: boolean;
+  province_name: string | null;
+  exam_center_name: string | null;
+};
+
+export function getIsReportRegistrations(cycleId: string) {
+  return api.get<IsReportRegistration[]>("/api/v1/information-sessions/report-data", { cycleId });
+}

@@ -24,7 +24,7 @@ const battambang = Battambang({
 });
 
 export const metadata: Metadata = {
-  title: "Scholarship Selection Tracker",
+  title: "PN Selection Cambodia",
   description: "Passerelles Numériques Cambodia — scholarship selection tracker",
   appleWebApp: {
     capable: true,

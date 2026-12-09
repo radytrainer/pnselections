@@ -55,7 +55,7 @@ async function toPng(c: HTMLCanvasElement, width: number, height: number): Promi
 }
 
 /** Horizontal bars with a label column and the value (optionally its share of `total`). */
-async function barChart(items: { label: string; value: number }[], color: string, o: { total?: number; suffix?: string } = {}): Promise<Png | null> {
+export async function barChart(items: { label: string; value: number }[], color: string, o: { total?: number; suffix?: string } = {}): Promise<Png | null> {
   const shown = items.filter((b) => b.value > 0);
   if (!shown.length || typeof document === "undefined") return null;
   const W = 620;

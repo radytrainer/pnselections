@@ -9,7 +9,7 @@ import { describeDates, fmt, lines, paragraphs, pct, reportSections, sectionNumb
  * Report) and the print view (/report/exams/[cycleId]) whose "Save as PDF"
  * gives the PDF. Passerelles numériques Classic colours.
  */
-const T = {
+export const T = {
   navy: "#00427A",
   orange: "#F28C28",
   cyan: "#1BA1E2",
@@ -21,7 +21,7 @@ const T = {
   green: "#16A34A",
 };
 
-const CSS = `
+export const REPORT_CSS = `
 .er-doc { color: ${T.ink}; font-family: "Segoe UI", system-ui, -apple-system, "Noto Sans Khmer", sans-serif; font-size: 10.5pt; line-height: 1.55; }
 .er-doc p { margin: 0 0 8pt; text-align: justify; hyphens: auto; }
 .er-sheet { background: #fff; width: 210mm; min-height: 297mm; padding: 16mm 16mm 18mm; margin: 0 auto 10mm; box-shadow: 0 1px 3px rgb(15 23 42 / .12), 0 8px 24px rgb(15 23 42 / .06); position: relative; box-sizing: border-box; }
@@ -105,7 +105,7 @@ export function ExamReportDocument({ m }: { m: ExamReportModel }) {
 
   return (
     <div className="er-doc">
-      <style>{CSS}</style>
+      <style>{REPORT_CSS}</style>
       <Cover m={m} />
       <Contents m={m} sections={sections.map((s, i) => ({ n: sectionNumber(i), title: s.title }))} />
       {sections.map((s, i) => (
@@ -118,13 +118,14 @@ export function ExamReportDocument({ m }: { m: ExamReportModel }) {
 // ---------------------------------------------------------------------------
 // Building blocks
 // ---------------------------------------------------------------------------
-function Sheet({ children, className = "" }: { children: ReactNode; className?: string }) {
+// Shared with the Information Sessions Report (components/is-report).
+export function Sheet({ children, className = "", running = "Entrance Examination Report" }: { children: ReactNode; className?: string; running?: string }) {
   return (
     <section className={`er-sheet ${className}`}>
       {className !== "er-cover" && (
         <div className="er-running" aria-hidden>
           <img src="/brand/pn-logo.png" alt="" style={{ height: "6mm", width: "auto" }} />
-          <span>Entrance Examination Report</span>
+          <span>{running}</span>
         </div>
       )}
       {children}
@@ -132,10 +133,10 @@ function Sheet({ children, className = "" }: { children: ReactNode; className?: 
   );
 }
 
-function Head({ n, title, lead }: { n: string; title: string; lead?: string }) {
+export function Head({ n, title, lead, kicker = "Written exam" }: { n: string; title: string; lead?: string; kicker?: string }) {
   return (
     <header style={{ marginBottom: "12pt" }}>
-      <div style={{ fontSize: "8.5pt", fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: T.orange }}>{n} · Written exam</div>
+      <div style={{ fontSize: "8.5pt", fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: T.orange }}>{n} · {kicker}</div>
       <div style={{ display: "flex", alignItems: "flex-end", gap: "10pt", borderBottom: `2.5pt solid ${T.navy}`, paddingBottom: "5pt", marginTop: "2pt" }}>
         <h2 style={{ margin: 0, fontSize: "21pt", lineHeight: 1.15, fontWeight: 800, color: T.navy, letterSpacing: "-0.01em" }}>{title}</h2>
       </div>
@@ -145,7 +146,7 @@ function Head({ n, title, lead }: { n: string; title: string; lead?: string }) {
   );
 }
 
-function H3({ children }: { children: ReactNode }) {
+export function H3({ children }: { children: ReactNode }) {
   return <h3 style={{ margin: "12pt 0 5pt", fontSize: "12pt", fontWeight: 700, color: T.navy }}>{children}</h3>;
 }
 
@@ -171,7 +172,7 @@ function Note({ title, text }: { title: string; text: string }) {
   );
 }
 
-function Tiles({ items }: { items: { value: string; label: string; tone?: "navy" | "accent" | "red" }[] }) {
+export function Tiles({ items }: { items: { value: string; label: string; tone?: "navy" | "accent" | "red" }[] }) {
   return (
     <div className="er-keep" style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(items.length, 4)}, 1fr)`, gap: "6pt", margin: "6pt 0 12pt" }}>
       {items.map((it, i) => {
@@ -188,7 +189,7 @@ function Tiles({ items }: { items: { value: string; label: string; tone?: "navy"
   );
 }
 
-function GenderBar({ c, label }: { c: Count; label: string }) {
+export function GenderBar({ c, label }: { c: Count; label: string }) {
   if (!c.total) return null;
   const f = pct(c.female, c.total);
   const mm = pct(c.male, c.total);
@@ -206,7 +207,7 @@ function GenderBar({ c, label }: { c: Count; label: string }) {
   );
 }
 
-function Bars({ items, total, color = T.cyan, suffix = "" }: { items: { label: string; value: number }[]; total?: number; color?: string; suffix?: string }) {
+export function Bars({ items, total, color = T.cyan, suffix = "" }: { items: { label: string; value: number }[]; total?: number; color?: string; suffix?: string }) {
   const shown = items.filter((b) => b.value > 0);
   if (!shown.length) return <Empty />;
   const max = Math.max(...shown.map((b) => b.value));
@@ -229,7 +230,7 @@ function Bars({ items, total, color = T.cyan, suffix = "" }: { items: { label: s
   );
 }
 
-function Empty({ text = "No exam results recorded for this cycle yet." }: { text?: string }) {
+export function Empty({ text = "No exam results recorded for this cycle yet." }: { text?: string }) {
   return <p style={{ color: T.muted, fontStyle: "italic" }}>{text}</p>;
 }
 
@@ -289,7 +290,7 @@ function Cover({ m }: { m: ExamReportModel }) {
   );
 }
 
-function CoverFact({ label, value }: { label: string; value: string }) {
+export function CoverFact({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <div style={{ fontSize: "7.5pt", fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: T.orange }}>{label}</div>

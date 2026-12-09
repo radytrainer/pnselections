@@ -7,15 +7,23 @@ import type { AppRole } from "@/lib/constants";
 const LAST_ROLE_KEY = "pn-last-role";
 
 /**
+ * The last claims read, shared by every useRole() on the page: a component
+ * mounted later (e.g. each row of a long list) starts with the role at once
+ * instead of rendering a "no role" frame first and then again.
+ */
+let cache: { uid: string; role: AppRole | null; ngoId: string | null } | null = null;
+
+/**
  * Reads the app_role/ngo_id Firebase custom claims off the current user's ID
  * token (set server-side via api/src/auth.ts#setUserClaims). These are
  * the same claims the database RLS policies evaluate — this hook is for UI gating only.
  */
 export function useRole() {
   const { user, loading: authLoading } = useAuth();
-  const [role, setRole] = useState<AppRole | null>(null);
-  const [ngoId, setNgoId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const hit = user && cache?.uid === user.uid ? cache : null;
+  const [role, setRole] = useState<AppRole | null>(hit?.role ?? null);
+  const [ngoId, setNgoId] = useState<string | null>(hit?.ngoId ?? null);
+  const [loading, setLoading] = useState(!hit);
 
   useEffect(() => {
     if (authLoading) return;
@@ -32,6 +40,7 @@ export function useRole() {
       .then((result) => {
         const nextRole = (result.claims.app_role as AppRole | undefined) ?? null;
         const nextNgoId = (result.claims.ngo_id as string | undefined) ?? null;
+        cache = { uid: user.uid, role: nextRole, ngoId: nextNgoId };
         setRole(nextRole);
         setNgoId(nextNgoId);
         try {

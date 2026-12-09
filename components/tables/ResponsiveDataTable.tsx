@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { useIsDesktop } from "@/hooks/useIsDesktop";
 
 /**
  * Where a column goes on the phone/tablet card:
@@ -73,6 +74,7 @@ export function ResponsiveDataTable<T>({
   onRowSelectionChange?: (next: RowSelectionState) => void;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const isDesktop = useIsDesktop();
   const toggleExpanded = (id: string) =>
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -138,6 +140,7 @@ export function ResponsiveDataTable<T>({
   return (
     <div className="space-y-3">
       {/* Computers: table */}
+      {isDesktop && (
       <div className="hidden overflow-hidden rounded-xl border bg-card shadow-xs lg:block">
         <Table>
           <TableHeader className="bg-muted/40">
@@ -238,8 +241,10 @@ export function ResponsiveDataTable<T>({
           </TableBody>
         </Table>
       </div>
+      )}
 
       {/* Phones / tablets: cards */}
+      {!isDesktop && (
       <div className="space-y-2 lg:hidden">
         {selectable && !loading && rows.length > 0 && (
           <label className="flex w-fit items-center gap-2 px-1 text-sm text-muted-foreground">
@@ -272,6 +277,7 @@ export function ResponsiveDataTable<T>({
           <div className="rounded-xl border bg-card px-4 py-10 text-center text-sm text-muted-foreground">{empty}</div>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarDays, Link2, Loader2, MapPin, Megaphone, Mic, MonitorPlay, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
+import { ArrowLeft, CalendarDays, FileBarChart, Link2, Loader2, MapPin, Megaphone, Mic, MonitorPlay, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
 import { useRole } from "@/hooks/useRole";
 import { can } from "@/lib/rbac";
 import { useCycleFilter } from "@/hooks/useCycleFilter";
@@ -179,6 +179,13 @@ export default function InformationSessionsPage() {
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <CycleSelect cycles={cycles} value={cycleId} onChange={setCycleId} />
+          {cycleId && (
+            <a href={`/report/info-sessions/${cycleId}`} target="_blank" rel="noreferrer" className="inline-flex" title="Report for this cycle — download as PDF or Word">
+              <Button variant="outline" tabIndex={-1} className="w-full">
+                <FileBarChart /> Report
+              </Button>
+            </a>
+          )}
           <Button onClick={() => setDialog({ session: null })} disabled={!cycleId}>
             <Plus /> New session
           </Button>

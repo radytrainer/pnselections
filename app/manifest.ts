@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Scholarship Selection Tracker",
+    name: "PN Selection Cambodia",
     short_name: "PN Selection",
     description: "Passerelles Numériques Cambodia — scholarship selection tracker",
     start_url: "/",
