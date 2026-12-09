@@ -2,7 +2,12 @@ import { api } from "@/lib/api/client";
 import type { ExamCandidate, ExamData, Gender, RuleUnit } from "@/features/written-exam/scoring";
 import type { KeyRow } from "@/features/written-exam/zipgrade";
 
-/** Written exams (api/src/routes/writtenExams.ts). Online only — not part of offline Field Mode. */
+/**
+ * Written exams (api/src/routes/writtenExams.ts). Reading works offline from the
+ * copy saved when the page was last opened online; the answer key and ZipGrade
+ * imports are saved offline and synced later (lib/offline/queue.ts). Everything
+ * else needs a connection. `queued: true` = saved on this device, not sent yet.
+ */
 
 export function getExamData(cycleId: string) {
   return api.get<ExamData>("/api/v1/written-exams", { cycleId });
@@ -21,7 +26,7 @@ export function deletePaper(id: string) {
 }
 
 export function saveKey(paperId: string, questions: KeyRow[]) {
-  return api.put(`/api/v1/written-exams/papers/${paperId}/key`, { questions });
+  return api.put<{ ok: boolean; queued?: boolean }>(`/api/v1/written-exams/papers/${paperId}/key`, { questions });
 }
 
 export function updateQuestion(id: string, patch: { answer?: string; cancelled?: boolean; topic?: string | null; points?: number }) {
@@ -53,7 +58,7 @@ export function importSheets(
     mode?: "merge" | "replace";
   },
 ) {
-  return api.post<{ saved: number; replaced: number; total: number; keyCreated: boolean }>(`/api/v1/written-exams/papers/${paperId}/import`, body);
+  return api.post<{ saved: number; replaced: number; total: number; keyCreated: boolean; queued?: boolean }>(`/api/v1/written-exams/papers/${paperId}/import`, body);
 }
 
 export function saveRules(

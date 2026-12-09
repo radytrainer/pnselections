@@ -1,4 +1,5 @@
 import { api, ApiError, buildUrl, isOffline, OfflineError, sendRequest } from "@/lib/api/client";
+import { cachedExamData } from "@/lib/offline/queue";
 import { listOutbox, putOutboxItem, removeOutboxItem } from "@/lib/offline/store";
 
 export type SyncResult = { sent: number; failed: number; remaining: number };
@@ -25,6 +26,7 @@ export function syncOutbox(): Promise<SyncResult> {
     let sent = 0;
     let failed = 0;
     const touchedStudents = new Set<string>();
+    let touchedExams = false;
     try {
       for (const item of await listOutbox()) {
         if (item.status !== "pending") continue;
@@ -42,6 +44,7 @@ export function syncOutbox(): Promise<SyncResult> {
           });
           await removeOutboxItem(item.id);
           if (item.studentId) touchedStudents.add(item.studentId);
+          if (item.path.startsWith("/api/v1/written-exams/")) touchedExams = true;
           sent++;
         } catch (error) {
           if (isTemporary(error)) {
@@ -61,6 +64,11 @@ export function syncOutbox(): Promise<SyncResult> {
       await Promise.allSettled(
         Array.from(touchedStudents).flatMap((id) => [api.get(`/api/v1/students/${id}`), api.get(`/api/v1/students/${id}/application`)]),
       );
+      // Same for the written exams scored offline (their local ids become real ones).
+      if (touchedExams) {
+        const cycles = (await cachedExamData(buildUrl)).map(([key]) => new URL(key, location.origin).searchParams.get("cycleId"));
+        await Promise.allSettled(cycles.filter(Boolean).map((cycleId) => api.get("/api/v1/written-exams", { cycleId })));
+      }
     } finally {
       running = null;
     }

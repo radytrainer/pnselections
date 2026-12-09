@@ -128,8 +128,11 @@ function PaperCard({ paper, sheets, canEdit, reload }: { paper: ExamPaper; sheet
     if (!keyPreview) return;
     setSaving(true);
     try {
-      await saveKey(paper.id, keyPreview.rows);
-      toast.success(`Answer key saved: ${keyPreview.rows.length} questions`);
+      const res = await saveKey(paper.id, keyPreview.rows);
+      toast.success(
+        `Answer key saved${res.queued ? " on this computer" : ""}: ${keyPreview.rows.length} questions`,
+        res.queued ? { description: "It will be sent to the server when you're back online." } : undefined,
+      );
       setKeyPreview(null);
       await reload();
     } catch (error) {

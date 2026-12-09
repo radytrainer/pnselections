@@ -124,6 +124,24 @@ async function precachePages(pages: readonly string[] = OFFLINE_PAGES) {
   return saved;
 }
 
+/**
+ * Saves one page outside Field Mode (e.g. /exams) for offline use when it's
+ * opened online: if it isn't saved yet, or the saved copy is over a few hours
+ * old. Does nothing without a service worker.
+ */
+export async function ensurePageOffline(page: string) {
+  try {
+    if (typeof caches === "undefined" || !navigator.serviceWorker?.controller || !navigator.onLine) return;
+    const key = `page-saved:${page}`;
+    const hit = await caches.match(page, { ignoreSearch: true, ignoreVary: true });
+    const last = await getMeta<number>(key);
+    if (hit && last && Date.now() - last < PAGES_REFRESH_MS) return;
+    if ((await precachePages([page])).length) await setMeta(key, Date.now());
+  } catch {
+    // best effort
+  }
+}
+
 const PAGES_SAVED_KEY = "offline-pages-saved";
 type PagesSaved = { at: number; pages: string[] };
 /** Re-save the pages at least this often, so an app update reaches devices that don't download again. */

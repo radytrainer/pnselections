@@ -1,3 +1,11 @@
+/** Loads the spreadsheet reader ahead of time, so the service worker keeps it for reading files offline. */
+export function preloadSpreadsheetReader() {
+  return import("xlsx").then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
 /** Reads the first sheet of a CSV/XLS/XLSX file. xlsx is loaded on demand (large). */
 export async function readSpreadsheet(file: File) {
   const XLSX = await import("xlsx");

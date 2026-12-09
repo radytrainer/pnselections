@@ -74,6 +74,34 @@ export async function getCachedResponse(url: string): Promise<unknown | undefine
   }
 }
 
+/** The stored copy with the time it was saved (for "showing the copy saved at …"). */
+export async function getCachedEntry(url: string): Promise<CachedResponse | undefined> {
+  try {
+    return await idbGet<CachedResponse>("responses", url);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Every stored response whose URL starts with `prefix` (e.g. each cycle's exam data). */
+export async function listCachedResponses(prefix: string): Promise<[string, CachedResponse][]> {
+  try {
+    const out: [string, CachedResponse][] = [];
+    await tx("responses", "readonly", (s) => {
+      const cursor = s.openCursor(IDBKeyRange.bound(prefix, `${prefix}￿`));
+      cursor.onsuccess = () => {
+        const c = cursor.result;
+        if (!c) return;
+        out.push([String(c.key), c.value as CachedResponse]);
+        c.continue();
+      };
+    });
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export function cacheResponse(url: string, data: unknown) {
   return idbPut("responses", url, { data, savedAt: Date.now() } satisfies CachedResponse).catch(() => {});
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Lock, LockOpen } from "lucide-react";
+import { AlertTriangle, CloudOff, CloudUpload, Lock, LockOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -23,6 +23,11 @@ import { can } from "@/lib/rbac";
 import type { ExamData } from "@/features/written-exam/scoring";
 import { getExamData, setExamLock } from "@/services/writtenExamService";
 import { syncSelectionProcess } from "@/features/written-exam/sync";
+import { preloadSpreadsheetReader } from "@/components/exams/readSpreadsheet";
+import { buildUrl, OfflineError } from "@/lib/api/client";
+import { ensurePageOffline } from "@/lib/offline/bundle";
+import { getCachedEntry, listOutbox, OUTBOX_EVENT } from "@/lib/offline/store";
+import { syncOutbox } from "@/lib/offline/sync";
 
 // Results first: it's what most people open the page for.
 const TABS = [
@@ -37,11 +42,34 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["value"];
 const TAB_KEY = "exams-tab";
+/** Tabs that work offline (answer keys + ZipGrade imports are saved on the computer and synced later). */
+const OFFLINE_EDIT_TABS: Tab[] = ["papers", "import"];
+
+/** Exam changes saved on this computer and not sent yet. */
+function usePendingExamChanges() {
+  const [count, setCount] = useState({ waiting: 0, failed: 0 });
+  useEffect(() => {
+    const update = () =>
+      listOutbox().then((items) => {
+        const exam = items.filter((i) => i.path.startsWith("/api/v1/written-exams/"));
+        setCount({ waiting: exam.filter((i) => i.status === "pending").length, failed: exam.filter((i) => i.status === "failed").length });
+      });
+    update();
+    window.addEventListener(OUTBOX_EVENT, update);
+    return () => window.removeEventListener(OUTBOX_EVENT, update);
+  }, []);
+  return count;
+}
 
 /**
  * Written exams: papers and answer keys per cycle, ZipGrade imports with a
  * review step, question analysis, adjustable pass rules and results.
  * Scores are calculated in the browser from the raw answers (features/written-exam).
+ *
+ * Offline (e.g. the exam computer at an exam center): shows the copy of the
+ * cycle's data saved the last time the page was opened online. Answer keys
+ * and ZipGrade imports still work — they're saved on the computer, scored
+ * straight away and sent when the connection is back (lib/offline/queue.ts).
  */
 export default function ExamsPage() {
   const { role, loading: roleLoading } = useRole();
@@ -50,6 +78,11 @@ export default function ExamsPage() {
   const [data, setData] = useState<ExamData | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("results");
+  /** Offline: when the copy being shown was saved. */
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  /** Offline, and this cycle was never opened online on this computer. */
+  const [notSaved, setNotSaved] = useState(false);
+  const pending = usePendingExamChanges();
 
   useEffect(() => {
     try {
@@ -68,20 +101,42 @@ export default function ExamsPage() {
     try {
       const next = await getExamData(cycleId);
       setData(next);
-      // Keep the Selection Process exam numbers up to date (best effort, in the background).
-      syncSelectionProcess(next).catch(() => {});
+      setNotSaved(false);
+      if (navigator.onLine) {
+        setSavedAt(null);
+        // Keep the Selection Process exam numbers up to date (best effort, in the background).
+        syncSelectionProcess(next).catch(() => {});
+      } else {
+        setSavedAt((await getCachedEntry(buildUrl("/api/v1/written-exams", { cycleId })))?.savedAt ?? null);
+      }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to load exam data");
+      if (error instanceof OfflineError) {
+        setData(null);
+        setNotSaved(true);
+      } else toast.error(error instanceof Error ? error.message : "Failed to load exam data");
     } finally {
       setLoading(false);
     }
   }, [cycleId]);
 
   useEffect(() => {
-    if (cyclesLoading || !online) return;
+    if (cyclesLoading) return;
+    let cancelled = false;
     setLoading(true);
     setData(null);
-    reload();
+    (async () => {
+      if (online) {
+        // Send anything scored offline first, so the server's data includes it.
+        await syncOutbox().catch(() => {});
+        // Keep this page and the spreadsheet reader on the computer for next time there's no internet.
+        void ensurePageOffline("/exams");
+        void preloadSpreadsheetReader();
+      }
+      if (!cancelled) await reload();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [cyclesLoading, online, reload]);
 
   if (!roleLoading && !can(role, "enterExamScores")) {
@@ -90,6 +145,8 @@ export default function ExamsPage() {
 
   const locked = data?.cycle.exam_rules_locked ?? false;
   const canEdit = can(role, "enterExamScores") && !locked;
+  /** Offline only the answer keys and imports can change; the other tabs are read-only. */
+  const canEditTab = (t: Tab) => canEdit && (online || OFFLINE_EDIT_TABS.includes(t));
 
   function changeTab(v: Tab) {
     setTab(v);
@@ -123,7 +180,7 @@ export default function ExamsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {data && (role === "super_admin" || (role === "program_manager" && !locked)) && (
+          {data && online && (role === "super_admin" || (role === "program_manager" && !locked)) && (
             <Button variant="outline" onClick={toggleLock}>
               {locked ? <LockOpen /> : <Lock />}
               {locked ? "Unlock results" : "Lock results"}
@@ -142,8 +199,39 @@ export default function ExamsPage() {
         </div>
       )}
 
-      {!online ? (
-        <OfflineNotice message="Written exams need an internet connection. This page will load when you're back online." />
+      {!online && data && (
+        <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200">
+          <CloudOff className="mt-0.5 size-4 shrink-0" />
+          <p>
+            <b>Offline</b> — showing the copy saved on this computer
+            {savedAt ? ` on ${new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}` : ""}. You can still
+            upload answer keys and import ZipGrade results: they&apos;re scored straight away and sent when you&apos;re back online. Other
+            changes need internet.
+          </p>
+        </div>
+      )}
+
+      {pending.waiting > 0 && (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <CloudUpload className="size-4 shrink-0" />
+          <p>
+            {pending.waiting} exam change{pending.waiting === 1 ? "" : "s"} saved on this computer{" "}
+            {online ? "— sending now…" : "— will be sent when you're back online."}
+          </p>
+        </div>
+      )}
+      {pending.failed > 0 && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+          <AlertTriangle className="size-4 shrink-0" />
+          <p>
+            {pending.failed} exam change{pending.failed === 1 ? " was" : "s were"} refused by the server (for example, results were locked
+            meanwhile). Open the sync status at the top of the page to see why, retry or discard.
+          </p>
+        </div>
+      )}
+
+      {!online && notSaved ? (
+        <OfflineNotice message="This cycle's exam data isn't saved on this computer yet. Open Written exams once while online (with this cycle selected) — after that it works without internet." />
       ) : !cyclesLoading && !cycleId ? (
         <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
           Create a selection cycle first (Configuration → Cycles), then set up its exam papers here.
@@ -165,29 +253,29 @@ export default function ExamsPage() {
             </TabsList>
           </div>
           <TabsContent value="candidates" className="mt-4">
-            <CandidatesTab data={data} canEdit={canEdit} reload={reload} />
+            <CandidatesTab data={data} canEdit={canEditTab("candidates")} reload={reload} />
           </TabsContent>
           <TabsContent value="planning" className="mt-4">
-            <PlanningTab data={data} canEdit={canEdit} reload={reload} />
+            <PlanningTab data={data} canEdit={canEditTab("planning")} reload={reload} />
           </TabsContent>
           <TabsContent value="papers" className="mt-4">
-            <PapersTab data={data} canEdit={canEdit} reload={reload} />
+            <PapersTab data={data} canEdit={canEditTab("papers")} reload={reload} />
           </TabsContent>
           <TabsContent value="import" className="mt-4">
             {/* After an import, show the results. */}
-            <ImportTab data={data} canEdit={canEdit} reload={reload} onImported={() => changeTab("results")} />
+            <ImportTab data={data} canEdit={canEditTab("import")} reload={reload} onImported={() => changeTab("results")} />
           </TabsContent>
           <TabsContent value="analysis" className="mt-4">
-            <AnalysisTab data={data} canEdit={canEdit} reload={reload} />
+            <AnalysisTab data={data} canEdit={canEditTab("analysis")} reload={reload} />
           </TabsContent>
           <TabsContent value="rules" className="mt-4">
-            <RulesTab data={data} canEdit={canEdit} reload={reload} />
+            <RulesTab data={data} canEdit={canEditTab("rules")} reload={reload} />
           </TabsContent>
           <TabsContent value="results" className="mt-4">
-            <ResultsTab data={data} canEdit={canEdit} reload={reload} />
+            <ResultsTab data={data} canEdit={canEditTab("results")} reload={reload} />
           </TabsContent>
           <TabsContent value="report" className="mt-4">
-            <ReportTab data={data} />
+            {online ? <ReportTab data={data} /> : <OfflineNotice message="The report needs an internet connection." />}
           </TabsContent>
         </Tabs>
       )}

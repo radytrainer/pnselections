@@ -183,7 +183,8 @@ export function ImportTab({ data, canEdit, reload, onImported }: TabProps & { on
         })),
       });
       toast.success(
-        `Imported ${res.saved} sheets into “${paper.name}” · ${res.total} in total${res.keyCreated ? " (answer key taken from the file)" : ""}`,
+        `${res.queued ? "Saved on this computer" : "Imported"}: ${res.saved} sheets into “${paper.name}” · ${res.total} in total${res.keyCreated ? " (answer key taken from the file)" : ""}`,
+        res.queued ? { description: "Results are ready to view. They'll be sent to the server when you're back online." } : undefined,
       );
       setReplaceAll(false);
       reset();

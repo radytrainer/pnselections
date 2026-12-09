@@ -1,8 +1,10 @@
-import { cacheResponse, getCachedResponse, listOutbox, putOutboxItem, removeOutboxItem, type OutboxItem } from "@/lib/offline/store";
+import { cacheResponse, getCachedResponse, listCachedResponses, listOutbox, putOutboxItem, removeOutboxItem, type OutboxItem } from "@/lib/offline/store";
+import type { ExamCandidate, ExamData, ExamQuestion, ExamSheet } from "@/features/written-exam/scoring";
 
 /**
- * Which writes may be saved offline and synced later. Only field-work forms
- * that belong to one student are queueable; everything else (committee
+ * Which writes may be saved offline and synced later: field-work forms that
+ * belong to one student, and the written-exam answer key + ZipGrade import
+ * (scored on the exam computer without internet). Everything else (committee
  * votes/decisions, user admin, partners, ...) needs a live connection.
  *
  * Each rule also patches the cached GET responses so the app shows the
@@ -25,10 +27,17 @@ type Rule = {
   pattern: RegExp;
   /** Extra check on the body; return false to refuse queueing. */
   accepts?: (body: Json) => boolean;
-  studentId: (match: RegExpMatchArray, body: Json) => string;
+  /** The student the write belongs to (none for exam writes). */
+  studentId?: (match: RegExpMatchArray, body: Json) => string;
   kind: string;
+  /** Pending writes with the same target replace each other. Default: method + path + student. */
+  target?: (match: RegExpMatchArray, id: string) => string;
+  /** A replacement keeps the replaced write's place in the queue (e.g. a corrected key still goes before later imports). */
+  keepPosition?: boolean;
+  /** What to call the write in the outbox list (default: kind — student name). */
+  label?: (match: RegExpMatchArray, body: Json, url: (path: string) => string) => Promise<string>;
   /** Updates cached GET responses and returns what the API call would have returned. */
-  apply: (studentId: string, body: Json, url: (path: string) => string) => Promise<unknown>;
+  apply: (studentId: string, body: Json, url: (path: string) => string, match: RegExpMatchArray, id: string) => Promise<unknown>;
 };
 
 const studentPath = (id: string) => `/api/v1/students/${id}`;
@@ -126,7 +135,169 @@ const RULES: Rule[] = [
     // The cached application is updated by forgetApplicationFile (the doc id is in the path, not the body).
     apply: async () => ({ ok: true, queued: true }),
   },
+  {
+    kind: "Exam answer key",
+    method: "PUT",
+    pattern: /^\/api\/v1\/written-exams\/papers\/([0-9a-f-]{36})\/key$/,
+    // A newer key replaces a pending one, in its place: it still reaches the server before later imports.
+    target: (m) => `exam-key ${m[1]}`,
+    keepPosition: true,
+    label: async (m, _body, url) => examLabel("Exam answer key", await examPaperName(url, m[1])),
+    apply: async (_s, body, url, m) => {
+      const questions = (body.questions ?? []) as { number: number; answer: string; points?: number; options?: number; topic?: string | null; cancelled?: boolean }[];
+      await patchExamData(url, m[1], (d) => ({
+        ...d,
+        papers: d.papers.map((p) => (p.id === m[1] ? { ...p, questions: questions.map((q) => toQuestion(m[1], q)) } : p)),
+      }));
+      return { ok: true, questions: questions.length, queued: true };
+    },
+  },
+  {
+    kind: "Exam results import",
+    method: "POST",
+    pattern: /^\/api\/v1\/written-exams\/papers\/([0-9a-f-]{36})\/import$/,
+    // Each import is its own write (one file per exam center is common).
+    target: (_m, id) => `exam-import ${id}`,
+    label: async (m, body, url) => examLabel(`Exam results — ${body.fileName ?? "ZipGrade file"}`, await examPaperName(url, m[1])),
+    apply: (_s, body, url, m, id) => applyExamImport(url, m[1], body as unknown as ExamImportBody, id),
+  },
 ];
+
+// ---------------------------------------------------------------------------
+// Written exams (scored on the exam computer while offline)
+// ---------------------------------------------------------------------------
+const EXAMS_PATH = "/api/v1/written-exams";
+
+/** Cached GET /written-exams?cycleId=… responses, one per cycle opened on this device. */
+export function cachedExamData(url: (path: string) => string) {
+  return listCachedResponses(`${url(EXAMS_PATH)}?`);
+}
+
+/** Updates the cached exam data of the cycle that has this paper. */
+async function patchExamData(url: (p: string) => string, paperId: string, patch: (d: ExamData) => ExamData): Promise<ExamData | undefined> {
+  for (const [key, entry] of await cachedExamData(url)) {
+    const data = entry?.data as ExamData | undefined;
+    if (!data?.papers?.some((p) => p.id === paperId)) continue;
+    const next = patch(data);
+    await cacheResponse(key, next);
+    return next;
+  }
+  return undefined;
+}
+
+async function examPaperName(url: (p: string) => string, paperId: string) {
+  for (const [, entry] of await cachedExamData(url)) {
+    const paper = (entry?.data as ExamData | undefined)?.papers?.find((p) => p.id === paperId);
+    if (paper) return paper.name;
+  }
+  return null;
+}
+
+const examLabel = (what: string, paper: string | null) => (paper ? `${what} (${paper})` : what);
+
+function toQuestion(paperId: string, q: { number: number; answer: string; points?: number; options?: number; topic?: string | null; cancelled?: boolean }): ExamQuestion {
+  return {
+    id: `local-q-${paperId}-${q.number}`,
+    number: q.number,
+    answer: q.answer,
+    points: q.points ?? 1,
+    options: q.options ?? 4,
+    topic: q.topic || null,
+    cancelled: q.cancelled ?? false,
+  };
+}
+
+/** "7" and "0007" are the same exam number (as on the server). */
+const canonicalExamNumber = (n: string) => (/^\d+$/.test(n.trim()) ? n.trim().replace(/^0+(?=\d)/, "") : n.trim());
+
+type ExamImportBody = {
+  fileName?: string;
+  rowsInFile: number;
+  summary?: Record<string, unknown>;
+  keyFromFile?: { number: number; answer: string }[];
+  sheets: { examNumber: string; name?: string; answers: string[]; zipEarned?: number | null; zipPossible?: number | null; keyVersion?: string | null }[];
+  mode?: "merge" | "replace";
+};
+
+/**
+ * Does what POST /written-exams/papers/:id/import does (api/src/routes/writtenExams.ts),
+ * on the cached exam data: key from the file if the paper has none, new
+ * candidates for unknown numbers, sheets merged by exam number (or all
+ * replaced). The results are then scored from it like any other data.
+ */
+async function applyExamImport(url: (p: string) => string, paperId: string, body: ExamImportBody, id: string) {
+  let result = { saved: body.sheets.length, replaced: 0, total: body.sheets.length, keyCreated: false, queued: true };
+  await patchExamData(url, paperId, (d) => {
+    const paper = d.papers.find((p) => p.id === paperId)!;
+    const keyCreated = paper.questions.length === 0 && !!body.keyFromFile?.length;
+    const candidates = [...d.candidates];
+    const byNumber = new Map(candidates.map((c, i) => [canonicalExamNumber(c.exam_number), i]));
+    const ids: string[] = [];
+    for (const s of body.sheets) {
+      const at = byNumber.get(canonicalExamNumber(s.examNumber));
+      if (at === undefined) {
+        const candidate: ExamCandidate = {
+          id: `local-c-${d.cycle.id}-${s.examNumber}`,
+          exam_number: s.examNumber,
+          full_name: s.name || null,
+          student_id: null,
+          excluded: false,
+          exclude_reason: null,
+          gender: null,
+          center_id: null,
+          session_id: null,
+          room_id: null,
+          student: null,
+        };
+        byNumber.set(canonicalExamNumber(s.examNumber), candidates.length);
+        candidates.push(candidate);
+        ids.push(candidate.id);
+      } else {
+        // The first import names a candidate; later ones keep the name.
+        if (!candidates[at].full_name && s.name) candidates[at] = { ...candidates[at], full_name: s.name };
+        ids.push(candidates[at].id);
+      }
+    }
+    const incoming = new Set(ids);
+    const before = d.sheets.filter((sh) => sh.paper_id === paperId).length;
+    const kept = d.sheets.filter((sh) => sh.paper_id !== paperId || (body.mode !== "replace" && !incoming.has(sh.candidate_id)));
+    const added: ExamSheet[] = body.sheets.map((s, i) => ({
+      id: `local-s-${id}-${i}`,
+      paper_id: paperId,
+      candidate_id: ids[i],
+      answers: s.answers.map((a) => a.toUpperCase()),
+      name_on_sheet: s.name ?? null,
+      zip_earned: s.zipEarned ?? null,
+      zip_possible: s.zipPossible ?? null,
+      key_version: s.keyVersion ?? null,
+    }));
+    const sheets = [...kept, ...added];
+    const total = sheets.filter((sh) => sh.paper_id === paperId).length;
+    result = { saved: added.length, replaced: before - (total - added.length), total, keyCreated, queued: true };
+    return {
+      ...d,
+      candidates,
+      sheets,
+      papers: d.papers.map((p) =>
+        p.id !== paperId
+          ? p
+          : {
+              ...p,
+              questions: keyCreated ? body.keyFromFile!.map((q) => toQuestion(paperId, q)) : p.questions,
+              last_import: {
+                id: `local-${id}`,
+                file_name: body.fileName ?? null,
+                rows_in_file: body.rowsInFile,
+                sheets_saved: added.length,
+                summary: body.summary ?? {},
+                created_at: new Date().toISOString(),
+              },
+            },
+      ),
+    };
+  });
+  return result;
+}
 
 // ---------------------------------------------------------------------------
 // Scholarship application (staff filling it in Field Mode)
@@ -234,7 +405,7 @@ function findRule(method: string, path: string, body: unknown) {
     if (!match) continue;
     const json = (body ?? {}) as Json;
     if (rule.accepts && !rule.accepts(json)) continue;
-    return { rule, studentId: rule.studentId(match, json), body: json };
+    return { rule, match, studentId: rule.studentId?.(match, json), body: json };
   }
   return null;
 }
@@ -256,15 +427,24 @@ export async function enqueueWrite(
 ): Promise<unknown> {
   const found = findRule(method, path, body);
   if (!found) throw new Error("This change can't be saved offline");
-  const { rule, studentId } = found;
+  const { rule, studentId, match } = found;
 
-  const student = (await getCachedResponse(url(studentPath(studentId)))) as StudentDetailLike | undefined;
-  const name = student ? `${student.first_name ?? ""} ${student.last_name ?? ""}`.trim() : "";
+  let label = rule.kind;
+  if (rule.label) label = await rule.label(match, found.body, url);
+  else if (studentId) {
+    const student = (await getCachedResponse(url(studentPath(studentId)))) as StudentDetailLike | undefined;
+    const name = student ? `${student.first_name ?? ""} ${student.last_name ?? ""}`.trim() : "";
+    if (name) label = `${rule.kind} — ${name}`;
+  }
   // Per student: e.g. every social form posts to the same path.
-  const target = `${method} ${path} ${studentId}`;
+  const target = rule.target ? rule.target(match, id) : `${method} ${path} ${studentId}`;
 
+  let createdAt = Date.now();
   for (const item of await listOutbox()) {
-    if (item.target === target && item.status === "pending") await removeOutboxItem(item.id);
+    if (item.target === target && item.status === "pending") {
+      if (rule.keepPosition) createdAt = Math.min(createdAt, item.createdAt);
+      await removeOutboxItem(item.id);
+    }
   }
 
   const item: OutboxItem = {
@@ -273,12 +453,12 @@ export async function enqueueWrite(
     path,
     body,
     target,
-    label: name ? `${rule.kind} — ${name}` : rule.kind,
+    label,
     studentId,
-    createdAt: Date.now(),
+    createdAt,
     attempts: 0,
     status: "pending",
   };
   await putOutboxItem(item);
-  return rule.apply(studentId, found.body, url);
+  return rule.apply(studentId ?? "", found.body, url, match, id);
 }
