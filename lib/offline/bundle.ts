@@ -19,6 +19,8 @@ type Bundle = {
     exam_results: unknown;
     interviews: { id: string } | null;
     social_assessments: { visit_number: number }[];
+    /** The scholarship application link (null = none yet), as GET /students/:id/application returns it. */
+    application: unknown;
   })[];
   interviewAnswers: Record<string, unknown[]>;
 };
@@ -55,6 +57,8 @@ export async function downloadForOffline(onProgress?: (message: string) => void,
     put(`/api/v1/students/${student.id}`, student);
     put(`/api/v1/social-assessments/student/${student.id}/latest`, latest);
     put(`/api/v1/interviews/student/${student.id}`, student.interviews ?? null);
+    // The application link + QR can be shown offline (creating a link needs internet).
+    put(`/api/v1/students/${student.id}/application`, student.application ?? null);
     if (student.interviews) {
       put(`/api/v1/interviews/${student.interviews.id}/answers`, bundle.interviewAnswers[student.interviews.id] ?? []);
     }
@@ -71,6 +75,8 @@ export async function downloadForOffline(onProgress?: (message: string) => void,
 
   onProgress?.("Saving the app for offline use…");
   await precachePages();
+  // Loaded on demand by the application QR code; fetch it now so the service worker has it offline.
+  await import("qrcode").catch(() => {});
 
   const info: BundleInfo = { downloadedAt: bundle.generatedAt, studentCount: bundle.students.length, cycleId: bundle.cycleId };
   await setMeta(BUNDLE_INFO_KEY, info);
@@ -83,6 +89,14 @@ export function getBundleInfo() {
 
 export function getDownloadedStudents() {
   return getMeta<OfflineStudent[]>(BUNDLE_STUDENTS_KEY);
+}
+
+/** Updates one downloaded student (e.g. a link created online from Field Mode) so it's right offline too. */
+export async function patchDownloadedStudent(id: string, patch: Record<string, unknown>) {
+  const list = (await getDownloadedStudents()) ?? [];
+  const next = list.map((s) => (s.id === id ? { ...s, ...patch } : s));
+  await setMeta(BUNDLE_STUDENTS_KEY, next);
+  return next;
 }
 
 /**

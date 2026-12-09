@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { CloudDownload, CloudOff, ClipboardList, Loader2, MessageSquare, Search, Wifi } from "lucide-react";
+import { AlertTriangle, CloudDownload, CloudOff, ClipboardList, FileSignature, Loader2, MessageSquare, Search, Wifi } from "lucide-react";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ApplicationLinkDialog } from "@/components/applications/ApplicationLinkDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,8 +14,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAuth } from "@/hooks/useAuth";
 import { useOfflineStatus } from "@/hooks/useOfflineStatus";
 import { useRole } from "@/hooks/useRole";
-import { displayStudentStatus, isOutOfProcess, studentStatusLabel, STUDENT_STATUS_BADGE_CLASSES, type StudentStatus } from "@/lib/constants";
-import { downloadForOffline, getBundleInfo, getDownloadedStudents, type BundleInfo } from "@/lib/offline/bundle";
+import { displayStudentStatus, hasPassedInterview, studentStatusLabel, STUDENT_STATUS_BADGE_CLASSES, type AppRole, type StudentStatus } from "@/lib/constants";
+import { downloadForOffline, getBundleInfo, getDownloadedStudents, patchDownloadedStudent, type BundleInfo } from "@/lib/offline/bundle";
+import { getStudentApplication } from "@/services/applicationService";
 import type { OfflineStudent } from "@/lib/offline/fallback";
 import { takeFlash } from "@/lib/offline/store";
 import { can } from "@/lib/rbac";
@@ -24,6 +27,30 @@ const PAGE_SIZE = 50;
 const NO_PROVINCE = "__none__";
 
 const provinceOf = (s: OfflineStudent) => (s.provinces as { name_en?: string } | null)?.name_en ?? "";
+
+type Stage = "interview" | "application" | "social";
+const STAGES: { key: Stage; label: string; icon: typeof MessageSquare; empty: string }[] = [
+  { key: "interview", label: "Interview", icon: MessageSquare, empty: "Every downloaded student has been interviewed." },
+  { key: "application", label: "Application", icon: FileSignature, empty: "Every student who passed the interview has submitted the application form." },
+  { key: "social", label: "Social form", icon: ClipboardList, empty: "Every student who passed the interview has a social form." },
+];
+
+type Application = { token: string; submitted_at: string | null } | null | undefined;
+const applicationOf = (s: OfflineStudent) => s.application as Application;
+const passed = (s: OfflineStudent) => hasPassedInterview(s.status, (s.elimination_reason as string | null) ?? null);
+
+/** What still has to be done for this student, by stage (the download holds only students with work left). */
+function needs(s: OfflineStudent, stage: Stage): boolean {
+  if (stage === "interview") return s.status === "exam_completed";
+  if (stage === "application") return passed(s) && !applicationOf(s)?.submitted_at;
+  return passed(s) && (s.social_assessments?.length ?? 0) === 0;
+}
+
+/** Where each team starts. */
+function defaultStage(role: AppRole | null, allowed: Stage[]): Stage | null {
+  const preferred: Stage = role === "home_visit_team" ? "social" : "interview";
+  return allowed.includes(preferred) ? preferred : (allowed[0] ?? null);
+}
 
 /**
  * Field Mode: the offline entry point for home-visit and interview teams.
@@ -43,7 +70,8 @@ export default function FieldModePage() {
   const [search, setSearch] = useState("");
   const [province, setProvince] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const [showOut, setShowOut] = useState(false);
+  const [pickedStage, setPickedStage] = useState<Stage | null>(null);
+  const [applicationFor, setApplicationFor] = useState<OfflineStudent | null>(null);
 
   const load = useCallback(async () => {
     const [bundleInfo, list] = await Promise.all([getBundleInfo(), getDownloadedStudents()]);
@@ -79,24 +107,34 @@ export default function FieldModePage() {
     return map;
   }, [pending, failed]);
 
+
+  const canSocial = can(role, "enterHomeVisitData");
+  const canInterview = can(role, "enterInterviewScores");
+  const canApplication = can(role, "manageApplicationLinks");
+  const stages = STAGES.filter((st) => (st.key === "interview" ? canInterview : st.key === "social" ? canSocial : canApplication));
+  const stage = pickedStage && stages.some((st) => st.key === pickedStage) ? pickedStage : defaultStage(role, stages.map((st) => st.key));
+  const stageCounts = useMemo(
+    () => Object.fromEntries(STAGES.map((st) => [st.key, students.filter((s) => needs(s, st.key)).length])) as Record<Stage, number>,
+    [students],
+  );
+
   // Provinces present in the downloaded students (works offline — no lookup needed), with counts.
   const provinceOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const s of students) {
+      if (stage && !needs(s, stage)) continue;
       const name = provinceOf(s) || NO_PROVINCE;
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     return Array.from(counts.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => (a.name === NO_PROVINCE ? 1 : b.name === NO_PROVINCE ? -1 : a.name.localeCompare(b.name)));
-  }, [students]);
+  }, [students, stage]);
 
-  // Students who failed the written exam or the interview are out of the process: hidden unless asked for.
-  const outCount = useMemo(() => students.filter((s) => isOutOfProcess(s.status as string, s.elimination_reason as string | null)).length, [students]);
   const filtered = useMemo(() => {
     const q = search.trim().replace(/\s+/g, " ").toLowerCase();
     return students.filter((s) => {
-      if (!showOut && isOutOfProcess(s.status as string, s.elimination_reason as string | null)) return false;
+      if (stage && !needs(s, stage)) return false;
       const p = provinceOf(s);
       if (province && (province === NO_PROVINCE ? p !== "" : p !== province)) return false;
       if (!q) return true;
@@ -105,10 +143,7 @@ export default function FieldModePage() {
         .toLowerCase()
         .includes(q);
     });
-  }, [students, search, province, showOut]);
-
-  const canSocial = can(role, "enterHomeVisitData");
-  const canInterview = can(role, "enterInterviewScores");
+  }, [students, search, province, stage]);
   const downloadedAt = info ? new Date(info.downloadedAt) : null;
   const stale = downloadedAt ? Date.now() - downloadedAt.getTime() > 3 * 24 * 60 * 60 * 1000 : false;
 
@@ -117,8 +152,9 @@ export default function FieldModePage() {
       <div>
         <h1 className="text-2xl font-semibold">Field Mode</h1>
         <p className="text-sm text-muted-foreground">
-          Fill social forms and interviews without internet. Changes are saved on this device and sync
-          automatically when you&apos;re back online.
+          Interviews, application QR codes and social forms without internet. The download holds only students with
+          work left: not yet interviewed, or passed the interview with the application or social form still to do.
+          Changes are saved on this device and sync automatically when you&apos;re back online.
         </p>
       </div>
 
@@ -158,6 +194,27 @@ export default function FieldModePage() {
 
       {students.length > 0 && (
         <div className="space-y-3">
+          {stages.length > 0 && stage && (
+            <div className="-mx-1 overflow-x-auto px-1">
+              <Tabs
+                value={stage}
+                onValueChange={(v) => {
+                  setPickedStage(v as Stage);
+                  setLimit(PAGE_SIZE);
+                }}
+              >
+                <TabsList>
+                  {stages.map((st) => (
+                    <TabsTrigger key={st.key} value={st.key} className="gap-1.5 px-2.5">
+                      <st.icon className="size-4" />
+                      {st.label}
+                      <span className="rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground tabular-nums">{stageCounts[st.key]}</span>
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </div>
+          )}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="relative w-full sm:max-w-sm">
               <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -186,7 +243,7 @@ export default function FieldModePage() {
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">All provinces ({students.length})</SelectItem>
+                <SelectItem value="">All provinces ({stage ? stageCounts[stage] : students.length})</SelectItem>
                 {provinceOptions.map((p) => (
                   <SelectItem key={p.name} value={p.name}>
                     {p.name === NO_PROVINCE ? "No province" : p.name} ({p.count})
@@ -196,21 +253,10 @@ export default function FieldModePage() {
             </Select>
             {(search || province) && (
               <span className="text-sm text-muted-foreground sm:ml-1">
-                {filtered.length} of {students.length}
+                {filtered.length} of {stage ? stageCounts[stage] : students.length}
               </span>
             )}
           </div>
-          {outCount > 0 && (
-            <p className="text-xs text-muted-foreground">
-              {showOut
-                ? `Showing ${outCount} student${outCount === 1 ? "" : "s"} who failed the written exam or the interview.`
-                : `${outCount} student${outCount === 1 ? "" : "s"} who failed the written exam or the interview ${outCount === 1 ? "is" : "are"} hidden.`}{" "}
-              <button type="button" className="font-medium text-primary hover:underline" onClick={() => setShowOut((v) => !v)}>
-                {showOut ? "Hide them" : "Show"}
-              </button>
-            </p>
-          )}
-
           <ul className="divide-y rounded-lg border">
             {filtered.slice(0, limit).map((s) => {
               const status = displayStudentStatus(s.status as StudentStatus, (s.elimination_reason as string | null) ?? null);
@@ -235,24 +281,44 @@ export default function FieldModePage() {
                     <div className="text-xs text-muted-foreground">
                       {s.student_code}
                       {rowProvince ? ` · ${rowProvince}` : ""}
+                      {stage === "interview" && s.interview_center_name ? ` · ${String(s.interview_center_name)}` : ""}
                     </div>
+                    {stage === "application" && (
+                      <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">
+                        {applicationOf(s) ? "Link sent — not submitted yet" : "No link yet (creating one needs internet)"}
+                      </p>
+                    )}
+                    {stage === "social" && !applicationOf(s)?.submitted_at && (
+                      <p className="mt-0.5 flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+                        <AlertTriangle className="size-3" /> Application not submitted
+                      </p>
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {canSocial && (
-                      <Link href={`/field/social-form?studentId=${s.id}`} className={buttonVariants({ size: "sm", variant: "outline" })}>
-                        <ClipboardList className="size-3.5" /> Social form
+                    {stage === "interview" && (
+                      <Link href={`/field/interview?studentId=${s.id}`} className={buttonVariants({ size: "sm" })}>
+                        <MessageSquare className="size-3.5" /> Interview
                       </Link>
                     )}
-                    {canInterview && (
-                      <Link href={`/field/interview?studentId=${s.id}`} className={buttonVariants({ size: "sm", variant: "outline" })}>
-                        <MessageSquare className="size-3.5" /> Interview
+                    {stage === "application" && (
+                      <Button size="sm" onClick={() => setApplicationFor(s)} disabled={!applicationOf(s) && !online}>
+                        <FileSignature className="size-3.5" /> {applicationOf(s) ? "Show QR" : "Create link"}
+                      </Button>
+                    )}
+                    {stage === "social" && (
+                      <Link href={`/field/social-form?studentId=${s.id}`} className={buttonVariants({ size: "sm" })}>
+                        <ClipboardList className="size-3.5" /> Social form
                       </Link>
                     )}
                   </div>
                 </li>
               );
             })}
-            {filtered.length === 0 && <li className="p-4 text-sm text-muted-foreground">No students match.</li>}
+            {filtered.length === 0 && (
+              <li className="p-4 text-sm text-muted-foreground">
+                {search || province ? "No students match." : (STAGES.find((st) => st.key === stage)?.empty ?? "No students match.")}
+              </li>
+            )}
           </ul>
           {filtered.length > limit && (
             <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE_SIZE)}>
@@ -260,6 +326,25 @@ export default function FieldModePage() {
             </Button>
           )}
         </div>
+      )}
+
+      {applicationFor && (
+        <ApplicationLinkDialog
+          student={applicationFor}
+          open
+          onOpenChange={(o) => {
+            if (o) return;
+            const student = applicationFor;
+            setApplicationFor(null);
+            // A link may have been created/changed in the dialog: keep this device's copy current.
+            if (online)
+              getStudentApplication(student.id)
+                .then((application) => patchDownloadedStudent(student.id, { application }))
+                .then(setStudents)
+                .catch(() => {});
+          }}
+          canManage={online}
+        />
       )}
 
       <p className="text-xs text-muted-foreground">

@@ -28,13 +28,13 @@ function listSelect(visitorParam?: string) {
 
 // Pipeline stages for the Students page tabs (same rules as lib/constants
 // isOutOfProcess / hasPassedInterview and applications.ts PASSED_INTERVIEW_SQL).
-const OUT_OF_PROCESS = "(s.status = 'eliminated' and (s.elimination_reason like 'Did not pass the written exam%' or s.elimination_reason = 'Did not pass the Motivation Interview'))";
-const INTERVIEW_TODO = "s.status = 'exam_completed'";
+export const OUT_OF_PROCESS = "(s.status = 'eliminated' and (s.elimination_reason like 'Did not pass the written exam%' or s.elimination_reason = 'Did not pass the Motivation Interview'))";
+export const INTERVIEW_TODO = "s.status = 'exam_completed'";
 const INTERVIEW_FAILED = "(s.status = 'eliminated' and s.elimination_reason = 'Did not pass the Motivation Interview')";
-const PASSED_INTERVIEW = `(s.status not in ('registered', 'exam_completed') and not ${OUT_OF_PROCESS})`;
+export const PASSED_INTERVIEW = `(s.status not in ('registered', 'exam_completed') and not ${OUT_OF_PROCESS})`;
 const HAS_APPLICATION = "exists (select 1 from scholarship_applications a where a.student_id = s.id)";
-const APPLICATION_SUBMITTED = "exists (select 1 from scholarship_applications a where a.student_id = s.id and a.submitted_at is not null)";
-const HAS_SOCIAL_FORM = "exists (select 1 from social_assessments sa where sa.student_id = s.id)";
+export const APPLICATION_SUBMITTED = "exists (select 1 from scholarship_applications a where a.student_id = s.id and a.submitted_at is not null)";
+export const HAS_SOCIAL_FORM = "exists (select 1 from social_assessments sa where sa.student_id = s.id)";
 
 const STAGE_STEPS = {
   interview: { todo: INTERVIEW_TODO, passed: PASSED_INTERVIEW, failed: INTERVIEW_FAILED },
