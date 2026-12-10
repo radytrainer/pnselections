@@ -4,13 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Camera, Download, ImagePlus, Loader2, Printer, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Camera, Download, ImagePlus, Loader2, Printer, Save, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CARD_CSS, CardBack, CardFront, CardSheets, SHEET_CSS, type CardData } from "@/components/student-cards/StudentCard";
 import {
+  CARD_TEMPLATES,
   DEFAULT_BACK_TEXT,
   LABEL_PATTERN,
   cardId,
@@ -45,6 +46,7 @@ export default function StudentCardsPage() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [printing, setPrinting] = useState(false);
   const [uploadingFor, setUploadingFor] = useState<string | null>(null);
   const [sigBusy, setSigBusy] = useState(false);
@@ -122,6 +124,11 @@ export default function StudentCardsPage() {
       })),
     [students, label, qrs],
   );
+  // Search by name or card ID; spaces and case don't matter.
+  const q = search.trim().toLowerCase().replace(/\s+/g, " ");
+  const shownCards = q ? cards.filter((c) => c.name.toLowerCase().includes(q) || c.cardId.toLowerCase().includes(q)) : cards;
+  const sampleCard: CardData = cards.find((c) => c.photoUrl) ??
+    cards[0] ?? { id: "sample", cardId: cardId(label, 1), name: "Sophea Chan", photoUrl: null, qr: null };
   const missingPhotos = (students ?? []).filter((s) => !s.photo_path);
   const signatureUrl = resolved.signatureImage ? reportPhotoUrl(resolved.signatureImage) : null;
   const printed = only ? cards.filter((c) => c.id === only) : cards;
@@ -390,7 +397,33 @@ export default function StudentCardsPage() {
         </aside>
 
         {/* Cards */}
-        <main className="min-w-0 flex-1">
+        <main className="min-w-0 flex-1 space-y-4">
+          <section className="rounded-lg border bg-white p-4">
+            <h2 className="text-sm font-semibold">Card design</h2>
+            <p className="mb-3 text-xs text-muted-foreground">Pick a design; the back of the card follows it. Save to keep it for this cycle.</p>
+            <div className="flex gap-3 overflow-x-auto pb-1">
+              {CARD_TEMPLATES.map((t) => {
+                const active = resolved.template === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    title={t.hint}
+                    aria-pressed={active}
+                    onClick={() => patch({ template: t.id })}
+                    className={`flex shrink-0 flex-col items-center gap-2 rounded-lg border-2 p-2 transition-colors ${
+                      active ? "border-primary bg-primary/5" : "border-transparent hover:bg-muted"
+                    }`}
+                  >
+                    <div style={{ zoom: 0.55 }}>
+                      <CardFront card={sampleCard} label={label} template={t.id} rounded />
+                    </div>
+                    <span className={`text-xs ${active ? "font-semibold text-primary" : "text-muted-foreground"}`}>{t.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
           {!hasSaved ? (
             <div className="rounded-lg border bg-white p-8 text-center text-sm text-muted-foreground">
               Check the generation label on the left, then click <strong>Create cards</strong> to give every Main List student their card number.
@@ -401,15 +434,45 @@ export default function StudentCardsPage() {
             <div className="rounded-lg border bg-white p-8 text-center text-sm text-muted-foreground">No students on the Main List of this cycle.</div>
           ) : (
             <>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <div className="relative w-full sm:w-80">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search student name or ID…"
+                    className="bg-white pl-8 pr-8"
+                    aria-label="Search student cards"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => setSearch("")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  )}
+                </div>
+                {q && (
+                  <span className="text-xs text-muted-foreground">
+                    {shownCards.length} of {cards.length} match
+                  </span>
+                )}
+              </div>
               <p className="mb-3 text-xs text-muted-foreground">
                 {cards.length} card{cards.length === 1 ? "" : "s"} · {Math.ceil(cards.length / 8)} A4 sheet
                 {cards.length > 8 ? "s" : ""} (front + back). Print double-sided, landscape, &quot;flip on short edge&quot;, at 100% scale.
               </p>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(440px,1fr))] gap-4">
-                {cards.map((c) => (
+                {shownCards.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No student matches &quot;{search.trim()}&quot;.</p>
+                )}
+                {shownCards.map((c) => (
                   <div key={c.id} className="flex flex-col items-center gap-2 rounded-lg border bg-white p-3">
                     <div className="flex gap-2">
-                      <CardFront card={c} label={label} rounded />
+                      <CardFront card={c} label={label} template={resolved.template} rounded />
                       <CardBack card={c} settings={resolved} signatureUrl={signatureUrl} rounded />
                     </div>
                     <div className="flex w-full items-center justify-between gap-2">

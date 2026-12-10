@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- print sheets need plain <img> so they load before printing */
 import { Fragment } from "react";
-import type { ResolvedCardSettings } from "@/features/student-cards/content";
+import type { CardTemplate, ResolvedCardSettings } from "@/features/student-cards/content";
 import { cardDate } from "@/features/student-cards/content";
 
 /**
@@ -35,7 +35,7 @@ export const CARD_CSS = `
 .sc-orange { height: 6px; background: #F28C28; flex: none; }
 .sc-photo { position: absolute; top: 132px; left: 108px; width: 216px; height: 216px; border-radius: 50%; background: #fff; padding: 7px;
   box-shadow: 0 0 0 3px #1BA1E2, 0 10px 24px rgba(0, 40, 80, 0.18); }
-.sc-photo > * { width: 100%; height: 100%; border-radius: 50%; display: block; object-fit: cover; }
+.sc-photo > * { border-radius: 50%; }
 .sc-initials { background: #E3EEF8; color: #00427A; display: flex !important; align-items: center; justify-content: center; font-size: 64px; font-weight: 700; letter-spacing: 0.04em; }
 .sc-body { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 160px 28px 0; gap: 14px; min-height: 0; }
 .sc-name { margin: 0; font-weight: 800; letter-spacing: 0.04em; color: #00427A; text-align: center; line-height: 1.1; text-transform: uppercase; overflow-wrap: anywhere; }
@@ -64,6 +64,106 @@ export const CARD_CSS = `
 .sc-date .sc-mono { font-size: 17px; font-weight: 600; color: #00427A; min-height: 24px; }
 .sc-idrow { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #E2EAF2; padding-top: 10px; }
 .sc-idrow .sc-mono { font-size: 15px; font-weight: 600; color: #00427A; }
+.sc-ph { width: 100%; height: 100%; display: block; object-fit: cover; }
+.sc-ph.sc-initials { display: flex !important; }
+
+/* Classic */
+.cl-top { height: 132px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.cl-top img { height: 62px; width: auto; }
+.cl-top span { font-size: 12px; font-weight: 700; letter-spacing: 0.3em; color: #00427A; }
+.cl-band { height: 54px; flex: none; background: #00427A; display: flex; align-items: center; justify-content: center; gap: 12px; }
+.cl-band span { font-size: 11px; font-weight: 600; letter-spacing: 0.22em; color: #9FD8F5; }
+.cl-band b { font-size: 26px; font-weight: 800; letter-spacing: 0.04em; color: #fff; }
+.cl-body { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 22px 32px 0; gap: 10px; min-height: 0; }
+.cl-photo { width: 176px; height: 220px; flex: none; border-radius: 10px; padding: 5px; background: #fff; box-shadow: 0 0 0 2px #00427A; }
+.cl-photo > * { border-radius: 6px; }
+.cl-role { font-size: 13px; font-weight: 700; letter-spacing: 0.32em; color: #F28C28; }
+
+/* Hex Tech */
+.t-hex { align-items: center; }
+.hx-dots { position: absolute; left: 0; right: 0; top: 0; height: 360px; opacity: 0.5;
+  background-image: radial-gradient(#1BA1E2 1.7px, transparent 2px); background-size: 18px 18px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent); mask-image: linear-gradient(to bottom, #000 35%, transparent); }
+.hx-head { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 26px 28px 0; position: relative; }
+.hx-head img { height: 46px; width: auto; }
+.hx-gen { display: flex; align-items: center; gap: 8px; background: #00427A; border-radius: 999px; padding: 6px 14px 6px 12px; }
+.hx-gen span { font-size: 10px; font-weight: 700; letter-spacing: 0.18em; color: #9FD8F5; }
+.hx-gen b { font-size: 18px; font-weight: 800; color: #fff; letter-spacing: 0.02em; }
+.hx-photo { position: relative; margin-top: 14px; width: 236px; height: 272px; flex: none; }
+.hx-hex { position: absolute; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.hx-photo .hx-ring { inset: 0; background: #00427A; }
+.hx-photo .hx-inner { inset: 8px; background: #E3EEF8; overflow: hidden; }
+.hx-photo .hx-acc { width: 46px; height: 53px; right: -8px; bottom: 18px; background: #F28C28; }
+.hx-photo .hx-acc2 { width: 26px; height: 30px; left: -4px; top: 30px; background: #1BA1E2; }
+.t-hex .sc-name { margin-top: 20px; padding: 0 28px; }
+.hx-role { margin-top: 10px; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.32em; color: #00427A; }
+.hx-role i { width: 8px; height: 8px; background: #1BA1E2; display: block; }
+.hx-role i:last-child { background: #F28C28; }
+.hx-term { margin: auto 28px 0; width: calc(100% - 56px); background: #0F2744; border-radius: 10px; padding: 12px 16px; display: flex; align-items: center; gap: 10px;
+  font-size: 22px; font-weight: 600; color: #fff; }
+.hx-term .p { color: #1BA1E2; }
+.hx-term .k { color: #9FD8F5; font-size: 14px; letter-spacing: 0.12em; }
+.hx-term .c { width: 12px; height: 24px; background: #F28C28; margin-left: auto; }
+.hx-foot { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 16px 28px 22px; font-size: 12px; font-weight: 600; color: #00427A; letter-spacing: 0.04em; }
+.hx-sq { display: flex; gap: 5px; }
+.hx-sq i { width: 10px; height: 10px; display: block; background: #00427A; }
+.hx-sq i:nth-child(2) { background: #F28C28; }
+.hx-sq i:nth-child(3) { background: #1BA1E2; }
+
+/* Portrait */
+.pt-photo { position: relative; height: 480px; flex: none; background: #E3EEF8; overflow: hidden; }
+.pt-photo .sc-initials { font-size: 120px; }
+.pt-shade { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0, 46, 85, 0) 42%, rgba(0, 46, 85, 0.92) 100%); }
+.pt-logo { position: absolute; top: 22px; left: 22px; background: rgba(0, 66, 122, 0.92); border-radius: 12px; padding: 10px 14px; }
+.pt-logo img { height: 36px; width: auto; display: block; }
+.pt-gen { position: absolute; top: 26px; right: 22px; background: #F28C28; color: #fff; border-radius: 999px; padding: 6px 14px; font-size: 18px; font-weight: 800; letter-spacing: 0.02em; }
+.pt-who { position: absolute; left: 28px; right: 28px; bottom: 24px; display: flex; flex-direction: column; gap: 6px; }
+.t-portrait .sc-name { color: #fff; text-align: left; }
+.pt-who span { font-size: 13px; font-weight: 700; letter-spacing: 0.32em; color: #9FD8F5; }
+.pt-line { height: 6px; flex: none; background: linear-gradient(90deg, #1BA1E2 0 70%, #F28C28 70%); }
+.pt-info { flex: 1; display: grid; grid-template-columns: 1fr 1px auto; align-items: center; gap: 18px; padding: 0 28px; }
+.pt-info > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pt-info hr { width: 1px; height: 52px; border: 0; background: #E2EAF2; margin: 0; }
+.pt-info .sc-mono { font-size: 24px; font-weight: 600; color: #00427A; white-space: nowrap; }
+.pt-info b { font-size: 20px; font-weight: 800; color: #00427A; }
+
+/* Minimal */
+.t-minimal { padding-bottom: 24px; }
+.mn-bar { height: 10px; flex: none; background: linear-gradient(90deg, #00427A 0 68%, #F28C28 68% 84%, #1BA1E2 84%); }
+.mn-head { display: flex; justify-content: space-between; align-items: center; padding: 24px 28px 0; }
+.mn-head img { height: 44px; width: auto; }
+.mn-gen { display: flex; flex-direction: column; align-items: flex-end; }
+.mn-gen span { font-size: 10px; font-weight: 600; letter-spacing: 0.2em; color: #4A6382; }
+.mn-gen b { font-size: 22px; font-weight: 800; color: #00427A; }
+.mn-photo { margin: 22px 28px 0; height: 290px; flex: none; border-radius: 18px; overflow: hidden; background: #E3EEF8; }
+.mn-info { padding: 20px 28px 0; display: flex; flex-direction: column; gap: 4px; }
+.t-minimal .sc-name { text-align: left; }
+.mn-role { font-size: 15px; font-weight: 600; color: #F28C28; letter-spacing: 0.04em; }
+.mn-id { margin: auto 28px 0; display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #E2EAF2; padding-top: 14px; }
+.mn-id .sc-mono { font-size: 24px; font-weight: 600; color: #00427A; }
+.mn-foot { margin: 14px 28px 0; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #4A6382; letter-spacing: 0.04em; }
+.mn-foot i { width: 8px; height: 8px; border-radius: 50%; background: #1BA1E2; }
+
+/* Angled */
+.t-angled { align-items: center; }
+.an-layer { position: absolute; left: 0; right: 0; top: 0; clip-path: polygon(0 0, 100% 0, 100% 72%, 0 100%); }
+.an-head { width: 100%; display: flex; justify-content: space-between; align-items: flex-start; padding: 28px 28px 0; position: relative; }
+.an-photo { margin-top: 30px; width: 214px; height: 214px; flex: none; border-radius: 24px; border: 8px solid #fff; background: #fff; overflow: hidden; position: relative; box-shadow: 0 10px 24px rgba(0, 40, 80, 0.22); }
+.an-photo > * { border-radius: 16px; }
+.an-body { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; padding: 22px 28px 0; gap: 12px; min-height: 0; }
+.an-foot { width: 100%; height: 72px; flex: none; background: #00427A; clip-path: polygon(0 40%, 100% 0, 100% 100%, 0 100%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 16px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; color: #fff; }
+
+/* Backs */
+.b-classic .sc-bhead, .b-minimal .sc-bhead, .b-hex .sc-bhead { background: #fff; border-bottom: 1px solid #E2EAF2; }
+.b-classic .sc-bhead span, .b-minimal .sc-bhead span, .b-hex .sc-bhead span { color: #00427A; font-weight: 700; }
+.b-minimal .sc-orange { order: -1; height: 10px; background: linear-gradient(90deg, #00427A 0 68%, #F28C28 68% 84%, #1BA1E2 84%); }
+.b-minimal .sc-cyan { display: none; }
+.b-minimal .sc-foot { background: #fff; color: #4A6382; border-top: 1px solid #E2EAF2; }
+.b-hex .sc-orange { background: #1BA1E2; }
+.b-portrait .sc-orange { background: linear-gradient(90deg, #1BA1E2 0 70%, #F28C28 70%); }
+.b-angled .sc-bhead { height: 88px; align-items: flex-start; padding-top: 16px; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 70%); }
+.b-angled .sc-orange, .b-angled .sc-cyan { display: none; }
+.b-angled .sc-foot { height: 64px; align-items: flex-end; padding-bottom: 12px; clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 100%); }
 `;
 
 function Circuits() {
@@ -115,37 +215,231 @@ function Footer() {
   );
 }
 
-export function CardFront({ card, label, rounded }: { card: CardData; label: string; rounded?: boolean }) {
+function Photo({ card }: { card: CardData }) {
+  return card.photoUrl ? (
+    <img className="sc-ph" src={card.photoUrl} alt="" />
+  ) : (
+    <div className="sc-ph sc-initials">{initials(card.name)}</div>
+  );
+}
+
+function Name({ card }: { card: CardData }) {
   return (
-    <div className={`sc-box${rounded ? " sc-round" : ""}`}>
-      <div className="sc">
-        <div className="sc-head">
-          <Circuits />
-          <img src="/brand/pn-logo-white.png" alt="Passerelles Numériques" style={{ position: "relative", height: 54, width: "auto" }} />
-          <div className="sc-gen">
-            <span>GENERATION</span>
-            <span>{label}</span>
-          </div>
-        </div>
-        <div className="sc-orange" />
-        <div className="sc-photo">
-          {card.photoUrl ? <img src={card.photoUrl} alt="" /> : <div className="sc-initials">{initials(card.name)}</div>}
-        </div>
-        <div className="sc-body">
-          <h2 className="sc-name" style={{ fontSize: nameSize(card.name) }}>
-            {card.name}
-          </h2>
-          <span className="sc-pill">STUDENT</span>
-          <div className="sc-idbox">
-            <span className="sc-cap">ID NO.</span>
-            <span className="sc-mono">{card.cardId}</span>
-          </div>
-        </div>
-        <Footer />
-      </div>
+    <h2 className="sc-name" style={{ fontSize: nameSize(card.name) }}>
+      {card.name}
+    </h2>
+  );
+}
+
+function Generation({ label }: { label: string }) {
+  return (
+    <div className="sc-gen">
+      <span>GENERATION</span>
+      <span>{label}</span>
     </div>
   );
 }
+
+function IdBox({ card }: { card: CardData }) {
+  return (
+    <div className="sc-idbox">
+      <span className="sc-cap">ID NO.</span>
+      <span className="sc-mono">{card.cardId}</span>
+    </div>
+  );
+}
+
+const LOGO_WHITE = "/brand/pn-logo-white.png";
+const LOGO_COLOUR = "/brand/pn-logo.png";
+const LOGO_ALT = "Passerelles Numériques";
+
+function Front({ card, label, template }: { card: CardData; label: string; template: CardTemplate }) {
+  switch (template) {
+    case "classic":
+      return (
+        <div className="sc t-classic">
+          <div className="cl-top">
+            <img src={LOGO_COLOUR} alt={LOGO_ALT} />
+            <span>STUDENT IDENTITY CARD</span>
+          </div>
+          <div className="cl-band">
+            <span>GENERATION</span>
+            <b>{label}</b>
+          </div>
+          <div className="sc-orange" />
+          <div className="cl-body">
+            <div className="cl-photo">
+              <Photo card={card} />
+            </div>
+            <Name card={card} />
+            <span className="cl-role">STUDENT</span>
+            <IdBox card={card} />
+          </div>
+          <Footer />
+        </div>
+      );
+    case "hex":
+      return (
+        <div className="sc t-hex">
+          <div className="hx-dots" />
+          <div className="hx-head">
+            <img src={LOGO_COLOUR} alt={LOGO_ALT} />
+            <div className="hx-gen">
+              <span>GEN</span>
+              <b>{label}</b>
+            </div>
+          </div>
+          <div className="hx-photo">
+            <div className="hx-hex hx-acc2" />
+            <div className="hx-hex hx-ring" />
+            <div className="hx-hex hx-inner">
+              <Photo card={card} />
+            </div>
+            <div className="hx-hex hx-acc" />
+          </div>
+          <Name card={card} />
+          <div className="hx-role">
+            <i />
+            STUDENT
+            <i />
+          </div>
+          <div className="hx-term sc-mono">
+            <span className="p">&gt;</span>
+            <span className="k">ID</span>
+            <span>{card.cardId}</span>
+            <span className="c" />
+          </div>
+          <div className="hx-foot">
+            <span>Passerelles Numériques Cambodia</span>
+            <span className="hx-sq">
+              <i />
+              <i />
+              <i />
+            </span>
+          </div>
+        </div>
+      );
+    case "minimal":
+      return (
+        <div className="sc t-minimal">
+          <div className="mn-bar" />
+          <div className="mn-head">
+            <img src={LOGO_COLOUR} alt={LOGO_ALT} />
+            <div className="mn-gen">
+              <span>GENERATION</span>
+              <b>{label}</b>
+            </div>
+          </div>
+          <div className="mn-photo">
+            <Photo card={card} />
+          </div>
+          <div className="mn-info">
+            <Name card={card} />
+            <span className="mn-role">Student</span>
+          </div>
+          <div className="mn-id">
+            <span className="sc-cap">ID NO.</span>
+            <span className="sc-mono">{card.cardId}</span>
+          </div>
+          <div className="mn-foot">
+            <i />
+            Passerelles Numériques Cambodia
+          </div>
+        </div>
+      );
+    case "portrait":
+      return (
+        <div className="sc t-portrait">
+          <div className="pt-photo">
+            <Photo card={card} />
+            <div className="pt-shade" />
+            <div className="pt-logo">
+              <img src={LOGO_WHITE} alt={LOGO_ALT} />
+            </div>
+            <div className="pt-gen">{label}</div>
+            <div className="pt-who">
+              <Name card={card} />
+              <span>STUDENT</span>
+            </div>
+          </div>
+          <div className="pt-line" />
+          <div className="pt-info">
+            <div>
+              <span className="sc-cap">ID NO.</span>
+              <span className="sc-mono">{card.cardId}</span>
+            </div>
+            <hr />
+            <div>
+              <span className="sc-cap">GENERATION</span>
+              <b>{label}</b>
+            </div>
+          </div>
+          <Footer />
+        </div>
+      );
+    case "angled":
+      return (
+        <div className="sc t-angled">
+          <div className="an-layer" style={{ height: 300, background: "#1BA1E2" }} />
+          <div className="an-layer" style={{ height: 288, background: "#F28C28" }} />
+          <div className="an-layer" style={{ height: 274, background: "#00427A" }} />
+          <div className="an-head">
+            <img src={LOGO_WHITE} alt={LOGO_ALT} style={{ height: 52, width: "auto" }} />
+            <Generation label={label} />
+          </div>
+          <div className="an-photo">
+            <Photo card={card} />
+          </div>
+          <div className="an-body">
+            <Name card={card} />
+            <span className="sc-pill">STUDENT</span>
+            <IdBox card={card} />
+          </div>
+          <div className="an-foot">Passerelles Numériques Cambodia</div>
+        </div>
+      );
+    default:
+      return (
+        <div className="sc t-circuit">
+          <div className="sc-head">
+            <Circuits />
+            <img src={LOGO_WHITE} alt={LOGO_ALT} style={{ position: "relative", height: 54, width: "auto" }} />
+            <Generation label={label} />
+          </div>
+          <div className="sc-orange" />
+          <div className="sc-photo">
+            <Photo card={card} />
+          </div>
+          <div className="sc-body">
+            <Name card={card} />
+            <span className="sc-pill">STUDENT</span>
+            <IdBox card={card} />
+          </div>
+          <Footer />
+        </div>
+      );
+  }
+}
+
+export function CardFront({
+  card,
+  label,
+  template = "circuit",
+  rounded,
+}: {
+  card: CardData;
+  label: string;
+  template?: CardTemplate;
+  rounded?: boolean;
+}) {
+  return (
+    <div className={`sc-box${rounded ? " sc-round" : ""}`}>
+      <Front card={card} label={label} template={template} />
+    </div>
+  );
+}
+
+const LIGHT_BACK_HEADER: CardTemplate[] = ["classic", "minimal", "hex"];
 
 export function CardBack({
   card,
@@ -158,11 +452,12 @@ export function CardBack({
   signatureUrl: string | null;
   rounded?: boolean;
 }) {
+  const light = LIGHT_BACK_HEADER.includes(settings.template);
   return (
     <div className={`sc-box${rounded ? " sc-round" : ""}`}>
-      <div className="sc">
+      <div className={`sc b-${settings.template}`}>
         <div className="sc-bhead">
-          <img src="/brand/pn-logo-white.png" alt="Passerelles Numériques" style={{ height: 38, width: "auto" }} />
+          <img src={light ? LOGO_COLOUR : LOGO_WHITE} alt={LOGO_ALT} style={{ height: 38, width: "auto" }} />
           <span>STUDENT CARD</span>
         </div>
         <div className="sc-orange" />
@@ -261,6 +556,26 @@ export function CardSheets({
   settings: ResolvedCardSettings;
   signatureUrl: string | null;
 }) {
+  // One card: front and back side by side on a single page (no double-sided printing needed).
+  if (cards.length === 1) {
+    const card = cards[0]!;
+    return (
+      <div className="sc-sheet sc-last">
+        <span className="sc-sheet-label">{card.cardId} · front and back</span>
+        <div className="sc-grid" style={{ gridTemplateColumns: "repeat(2, 54mm)", gridTemplateRows: "85.6mm" }}>
+          <div className="sc-cell">
+            <CardFront card={card} label={label} template={settings.template} />
+            <CutMarks />
+          </div>
+          <div className="sc-cell">
+            <CardBack card={card} settings={settings} signatureUrl={signatureUrl} />
+            <CutMarks />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const sheets: CardData[][] = [];
   for (let i = 0; i < cards.length; i += PER_SHEET) sheets.push(cards.slice(i, i + PER_SHEET));
   const total = sheets.length;
@@ -285,7 +600,7 @@ export function CardSheets({
                   <div key={i} className="sc-cell">
                     {sheet[i] && (
                       <>
-                        <CardFront card={sheet[i]!} label={label} />
+                        <CardFront card={sheet[i]!} label={label} template={settings.template} />
                         <CutMarks />
                       </>
                     )}
