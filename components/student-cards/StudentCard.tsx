@@ -57,8 +57,10 @@ export const CARD_CSS = `
 .sc-body { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 190px 28px 0; gap: 14px; min-height: 0; }
 .sc-name { margin: 0; font-weight: 800; letter-spacing: 0.04em; color: #00427A; text-align: center; line-height: 1.1; text-transform: uppercase; overflow-wrap: anywhere; }
 .sc-pill { display: inline-block; background: #F28C28; color: #fff; font-size: 13px; font-weight: 700; letter-spacing: 0.28em; padding: 6px 16px 6px 20px; border-radius: 999px; }
-.sc-idbox { margin-top: auto; margin-bottom: 18px; width: 100%; border: 1px solid #CFE0EF; border-radius: 12px; background: #F4F8FC; padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sc-idbox .sc-mono { font-size: 24px; font-weight: 600; color: #00427A; letter-spacing: 0.02em; white-space: nowrap; }
+.sc-idbox { margin-top: auto; margin-bottom: 18px; width: 100%; border: 1px solid #CFE0EF; border-radius: 12px; background: #F4F8FC; padding: 12px 16px; display: flex; align-items: baseline; justify-content: center; gap: 10px; }
+.sc-idbox .sc-mono { font-size: 26px; font-weight: 600; color: #00427A; letter-spacing: 0.02em; white-space: nowrap; }
+/* "ID NB: PNC2027_001": label and number the same size, as on PNC's own cards. */
+.sc-idl { font-size: 24px; font-weight: 600; color: #00427A; letter-spacing: 0.02em; white-space: nowrap; }
 .sc-cyan { height: 4px; background: #1BA1E2; flex: none; }
 .sc-foot { height: 46px; flex: none; background: #00427A; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; color: #fff; }
 .sc-bhead { height: 72px; flex: none; background: #00427A; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; }
@@ -79,8 +81,9 @@ export const CARD_CSS = `
 .sc-date.exp { background: #FFF4EA; border-color: #F7CFA6; }
 .sc-date.exp .sc-cap { color: #9A4F08; }
 .sc-date .sc-mono { font-size: 17px; font-weight: 600; color: #00427A; min-height: 24px; }
-.sc-idrow { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #E2EAF2; padding-top: 10px; }
-.sc-idrow .sc-mono { font-size: 15px; font-weight: 600; color: #00427A; }
+.sc-idrow { display: flex; align-items: baseline; justify-content: center; gap: 10px; border-top: 1px solid #E2EAF2; padding-top: 10px; }
+.sc-idrow .sc-mono { font-size: 22px; font-weight: 600; color: #00427A; }
+.sc-idrow .sc-idl { font-size: 22px; }
 .sc-ph { width: 100%; height: 100%; display: block; object-fit: cover; object-position: 50% 15%; }
 .sc-photo .sc-ph { object-position: 50% 0%; }
 .sc-ph.sc-initials { display: flex !important; }
@@ -88,9 +91,9 @@ export const CARD_CSS = `
 /* PN Original: the card PNC already uses */
 .t-original { align-items: center; }
 .or-art { position: absolute; pointer-events: none; }
-.or-head { position: relative; width: 100%; display: flex; align-items: center; gap: 22px; padding: 40px 130px 0 40px; }
-.or-head img { width: 96px; height: 96px; flex: none; }
-.or-head b { font-size: 46px; font-weight: 800; color: #1F4E79; letter-spacing: 0.01em; overflow-wrap: anywhere; }
+.or-head { position: relative; width: 100%; display: flex; align-items: center; gap: 22px; padding: 40px 110px 0 36px; }
+.or-head img { width: 90px; height: 90px; flex: none; }
+.or-head b { font-size: 40px; font-weight: 800; color: #1F4E79; letter-spacing: 0.01em; white-space: nowrap; }
 .or-photo { position: relative; margin-top: 34px; width: 246px; height: 246px; flex: none; border-radius: 50%; border: 5px solid #3A8DD4; overflow: hidden; background: #E3EEF8; }
 .or-photo .sc-ph { object-position: 50% 0%; }
 .t-original .sc-name { position: relative; margin-top: 30px; padding: 0 40px; color: #1F3A5F; text-transform: none; letter-spacing: 0.01em; font-weight: 700; }
@@ -98,17 +101,25 @@ export const CARD_CSS = `
 .or-role { margin-top: 18px; }
 .or-id { margin-top: 12px; }
 
-/* Classic */
-.cl-top { height: 132px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
-.cl-top img { height: 62px; width: auto; }
-.cl-top span { font-size: 12px; font-weight: 700; letter-spacing: 0.3em; color: #00427A; }
-.cl-band { height: 54px; flex: none; background: #00427A; display: flex; align-items: center; justify-content: center; gap: 12px; }
-.cl-band span { font-size: 11px; font-weight: 600; letter-spacing: 0.22em; color: #9FD8F5; }
-.cl-band b { font-size: 26px; font-weight: 800; letter-spacing: 0.04em; color: #fff; }
-.cl-body { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 22px 32px 0; gap: 10px; min-height: 0; }
-.cl-photo { width: 204px; height: 244px; flex: none; border-radius: 10px; padding: 5px; background: #fff; box-shadow: 0 0 0 2px #00427A; }
-.cl-photo > * { border-radius: 6px; }
-.cl-role { font-size: 13px; font-weight: 700; letter-spacing: 0.32em; color: #F28C28; }
+/* Classic: editorial, passport photo on an offset navy frame */
+.t-classic { align-items: center; }
+.cl-mark { position: absolute; right: -70px; bottom: 70px; width: 300px; height: 300px; opacity: 0.05; }
+.cl-band-bg { position: absolute; left: 0; right: 0; top: 196px; height: 150px; background: #F2F7FC; border-top: 1px solid #E2EAF2; border-bottom: 1px solid #E2EAF2; }
+.cl-head { position: relative; width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 28px 30px 0; }
+.cl-head img { height: 56px; width: auto; }
+.cl-gen { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.cl-gen span { font-size: 11px; font-weight: 700; letter-spacing: 0.24em; color: #4A6382; }
+.cl-gen b { font-size: 28px; font-weight: 800; color: #00427A; letter-spacing: 0.01em; line-height: 1.05; }
+.cl-photo { position: relative; margin-top: 30px; width: 214px; height: 256px; flex: none; }
+.cl-photo::before { content: ""; position: absolute; left: 14px; top: 14px; right: -14px; bottom: -14px; background: #00427A; border-radius: 14px; }
+.cl-photo::after { content: ""; position: absolute; left: -12px; top: -12px; width: 70px; height: 70px; border-left: 6px solid #F28C28; border-top: 6px solid #F28C28; border-top-left-radius: 18px; }
+.cl-pic { position: relative; width: 100%; height: 100%; border-radius: 12px; overflow: hidden; background: #E3EEF8; box-shadow: 0 8px 20px rgba(0, 40, 80, 0.18); }
+.t-classic .sc-name { position: relative; margin-top: 34px; padding: 0 30px; }
+.cl-rule { position: relative; width: 56px; height: 4px; border-radius: 2px; background: #F28C28; margin-top: 10px; flex: none; }
+.cl-role { position: relative; margin-top: 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.34em; color: #4A6382; }
+.cl-body { position: relative; flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; padding: 0 30px; min-height: 0; }
+.cl-foot { position: relative; width: 100%; height: 54px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; color: #fff;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 9px), #00427A; border-top: 4px solid #1BA1E2; }
 
 /* Hex Tech */
 .t-hex { align-items: center; }
@@ -133,7 +144,7 @@ export const CARD_CSS = `
 .hx-term { margin: auto 28px 0; width: calc(100% - 56px); background: #0F2744; border-radius: 10px; padding: 12px 16px; display: flex; align-items: center; gap: 10px;
   font-size: 22px; font-weight: 600; color: #fff; }
 .hx-term .p { color: #1BA1E2; }
-.hx-term .k { color: #9FD8F5; font-size: 14px; letter-spacing: 0.12em; }
+.hx-term .k { color: #9FD8F5; font-family: var(--font-geist-sans), system-ui, sans-serif; letter-spacing: 0.02em; }
 .hx-term .c { width: 12px; height: 24px; background: #F28C28; margin-left: auto; }
 .hx-foot { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 16px 28px 22px; font-size: 12px; font-weight: 600; color: #00427A; letter-spacing: 0.04em; }
 .hx-sq { display: flex; gap: 5px; }
@@ -154,8 +165,10 @@ export const CARD_CSS = `
 .pt-line { height: 6px; flex: none; background: linear-gradient(90deg, #1BA1E2 0 70%, #F28C28 70%); }
 .pt-info { flex: 1; display: grid; grid-template-columns: 1fr 1px auto; align-items: center; gap: 18px; padding: 0 28px; }
 .pt-info > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pt-info > div.pt-id { flex-direction: row; align-items: baseline; gap: 8px; }
+.pt-info .sc-idl { font-size: 22px; }
 .pt-info hr { width: 1px; height: 52px; border: 0; background: #E2EAF2; margin: 0; }
-.pt-info .sc-mono { font-size: 24px; font-weight: 600; color: #00427A; white-space: nowrap; }
+.pt-info .sc-mono { font-size: 22px; font-weight: 600; color: #00427A; white-space: nowrap; }
 .pt-info b { font-size: 20px; font-weight: 800; color: #00427A; }
 
 /* Minimal */
@@ -170,8 +183,8 @@ export const CARD_CSS = `
 .mn-info { padding: 20px 28px 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .t-minimal .sc-name { text-align: center; }
 .mn-role { font-size: 15px; font-weight: 600; color: #F28C28; letter-spacing: 0.04em; }
-.mn-id { margin: auto 28px 0; display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #E2EAF2; padding-top: 14px; }
-.mn-id .sc-mono { font-size: 24px; font-weight: 600; color: #00427A; }
+.mn-id { margin: auto 28px 0; display: flex; justify-content: center; gap: 10px; align-items: baseline; border-top: 1px solid #E2EAF2; padding-top: 14px; }
+.mn-id .sc-mono { font-size: 26px; font-weight: 600; color: #00427A; }
 .mn-foot { margin: 14px 28px 0; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #4A6382; letter-spacing: 0.04em; }
 .mn-foot i { width: 8px; height: 8px; border-radius: 50%; background: #1BA1E2; }
 
@@ -283,7 +296,7 @@ function Generation({ label }: { label: string }) {
 function IdBox({ card }: { card: CardData }) {
   return (
     <div className="sc-idbox">
-      <span className="sc-cap">ID NO.</span>
+      <span className="sc-idl">ID NB:</span>
       <span className="sc-mono">{card.cardId}</span>
     </div>
   );
@@ -421,24 +434,27 @@ function Front({ card, label, template }: { card: CardData; label: string; templ
     case "classic":
       return (
         <div className="sc t-classic">
-          <div className="cl-top">
+          <img className="cl-mark" src={LOGO_MARK} alt="" />
+          <div className="cl-band-bg" />
+          <div className="cl-head">
             <img src={LOGO_COLOUR} alt={LOGO_ALT} />
-            <span>STUDENT IDENTITY CARD</span>
+            <div className="cl-gen">
+              <span>STUDENT ID CARD</span>
+              <b>{label}</b>
+            </div>
           </div>
-          <div className="cl-band">
-            <span>GENERATION</span>
-            <b>{label}</b>
-          </div>
-          <div className="sc-orange" />
-          <div className="cl-body">
-            <div className="cl-photo">
+          <div className="cl-photo">
+            <div className="cl-pic">
               <Photo card={card} />
             </div>
-            <Name card={card} />
-            <span className="cl-role">STUDENT</span>
+          </div>
+          <Name card={card} />
+          <div className="cl-rule" />
+          <span className="cl-role">STUDENT</span>
+          <div className="cl-body">
             <IdBox card={card} />
           </div>
-          <Footer />
+          <div className="cl-foot">Passerelles Numériques Cambodia</div>
         </div>
       );
     case "hex":
@@ -468,7 +484,7 @@ function Front({ card, label, template }: { card: CardData; label: string; templ
           </div>
           <div className="hx-term sc-mono">
             <span className="p">&gt;</span>
-            <span className="k">ID</span>
+            <span className="k">ID NB:</span>
             <span>{card.cardId}</span>
             <span className="c" />
           </div>
@@ -501,7 +517,7 @@ function Front({ card, label, template }: { card: CardData; label: string; templ
             <span className="mn-role">Student</span>
           </div>
           <div className="mn-id">
-            <span className="sc-cap">ID NO.</span>
+            <span className="sc-idl">ID NB:</span>
             <span className="sc-mono">{card.cardId}</span>
           </div>
           <div className="mn-foot">
@@ -527,8 +543,8 @@ function Front({ card, label, template }: { card: CardData; label: string; templ
           </div>
           <div className="pt-line" />
           <div className="pt-info">
-            <div>
-              <span className="sc-cap">ID NO.</span>
+            <div className="pt-id">
+              <span className="sc-idl">ID NB:</span>
               <span className="sc-mono">{card.cardId}</span>
             </div>
             <hr />
@@ -653,7 +669,7 @@ export function CardBack({
             </div>
           </div>
           <div className="sc-idrow">
-            <span className="sc-cap">ID NO.</span>
+            <span className="sc-idl">ID NB:</span>
             <span className="sc-mono">{card.cardId}</span>
           </div>
         </div>
