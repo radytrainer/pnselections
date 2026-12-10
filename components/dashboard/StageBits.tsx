@@ -14,10 +14,23 @@ const SERIES = [
 ] as const;
 
 /** Stacked columns per day or month, with a Daily / Monthly switch. */
-export function TimeBars({ daily, monthly, withReject = false, empty }: { daily: TimeRow[]; monthly: TimeRow[]; withReject?: boolean; empty: string }) {
+export function TimeBars({
+  daily,
+  monthly,
+  withReject = false,
+  empty,
+  labels,
+}: {
+  daily: TimeRow[];
+  monthly: TimeRow[];
+  withReject?: boolean;
+  empty: string;
+  /** Rename the series, e.g. { pass: "Selected", fail: "Not selected", reject: "Waitlisted" }. */
+  labels?: Partial<Record<"pass" | "fail" | "reject", string>>;
+}) {
   const [mode, setMode] = useState<"daily" | "monthly">("monthly");
   const rows = mode === "daily" ? daily : monthly;
-  const series = SERIES.filter((s) => withReject || s.key !== "reject");
+  const series = SERIES.filter((s) => withReject || s.key !== "reject").map((s) => ({ ...s, label: labels?.[s.key] ?? s.label }));
   const total = (r: TimeRow) => series.reduce((n, s) => n + r[s.key], 0);
   const peak = Math.max(1, ...rows.map(total));
   return (

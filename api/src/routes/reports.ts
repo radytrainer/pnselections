@@ -46,9 +46,10 @@ reportsRouter.get("/dashboard/visitor-stats", async (req, res) => {
 });
 
 /**
- * Motivation Interview and Home Visit figures for the dashboard: one row per
- * student (every cycle, so generations can be compared) with the latest
- * interview and the latest home visit, plus the interview attendance the
+ * Motivation Interview, Home Visit and Committee figures for the dashboard:
+ * one row per student (every cycle, so generations can be compared) with the
+ * latest interview, the latest home visit, the committee decision and the
+ * members' votes, plus each member's vote count and the interview attendance the
  * selection team enters on Selection Process (interview_result_stats). The
  * browser builds the figures (features/dashboard/stageStats.ts). RLS applies:
  * a role that can't read interviews or home visits gets those columns empty.
@@ -62,9 +63,16 @@ reportsRouter.get("/dashboard/stage-results", async (req, res) => {
               p.name_en as province, ic.name as interview_center,
               i.recommendation as interview, i.interview_date,
               sa.id is not null as visited, sa.visit_date, sa.final_score, sa.manual_failed, sa.category,
-              coalesce(nullif(trim(sa.visitor_name), ''), u.full_name, u.email) as visitor
+              coalesce(nullif(trim(sa.visitor_name), ''), u.full_name, u.email) as visitor,
+              np.organization_name as ngo,
+              cd.decision, cd.decision_date, cd.poor_level,
+              cr.avg_vote, coalesce(cr.votes, 0) as votes
          from students s
          left join provinces p on p.id = s.province_id
+         left join ngo_partners np on np.id = s.referred_by_ngo_id
+         left join committee_decisions cd on cd.student_id = s.id
+         left join lateral (select round(avg(score)::numeric, 2)::float as avg_vote, count(*)::int as votes
+                              from committee_ratings where student_id = s.id) cr on true
          left join interview_centers ic on ic.id = s.interview_center_id
          left join lateral (select recommendation, interview_date from interviews
                              where student_id = s.id order by updated_at desc limit 1) i on true
@@ -75,7 +83,13 @@ reportsRouter.get("/dashboard/stage-results", async (req, res) => {
         where s.deleted_at is null`,
     );
     const interviewAttendance = await db.rows("select cycle_id, attended, absent from interview_result_stats");
-    return { students, interviewAttendance };
+    const committeeMembers = await db.rows(
+      `select cr.cycle_id, coalesce(u.full_name, u.email) as name, count(*)::int as votes, round(avg(cr.score)::numeric, 2)::float as avg_vote
+         from committee_ratings cr join users u on u.id = cr.rated_by
+         join students s on s.id = cr.student_id and s.deleted_at is null
+        group by cr.cycle_id, coalesce(u.full_name, u.email)`,
+    );
+    return { students, interviewAttendance, committeeMembers };
   });
   res.json(result);
 });

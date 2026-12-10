@@ -35,12 +35,23 @@ export type StageStudent = {
   manual_failed: boolean | null;
   category: string | null;
   visitor: string | null;
+  ngo: string | null;
+  /** Committee decision (selected, waitlisted, rejected, eliminated, declined). */
+  decision: string | null;
+  decision_date: string | null;
+  /** Poverty level the committee gave (A+ … B-). */
+  poor_level: string | null;
+  /** Average of the members' 1–5 votes, and how many votes. */
+  avg_vote: number | null;
+  votes: number;
 };
 
 export type StageResults = {
   students: StageStudent[];
   /** Entered by the selection team on Selection Process (per cycle). */
   interviewAttendance: { cycle_id: string; attended: number; absent: number }[];
+  /** Votes per committee member per cycle. */
+  committeeMembers: { cycle_id: string; name: string; votes: number; avg_vote: number | null }[];
 };
 
 export type Outcome = "pass" | "fail" | "reject" | "pending";
@@ -308,6 +319,210 @@ export function buildHomeVisitStats(data: StageResults, cycleId: string, cycles:
     ...timeRows(rows.map((r) => ({ o: r.o, date: r.s.visit_date }))),
     reasons: [...reasons.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value),
     eligibility,
+    findings,
+  };
+}
+
+// ---- Committee -------------------------------------------------------------
+/**
+ * Committee result (per student):
+ *   selected / waitlisted / rejected / eliminated / declined — the decision
+ *   pending — no decision yet, and the case is with the committee
+ *             (home visit done or "committee review")
+ * "Not selected" = rejected + eliminated. Selection rate = selected (incl.
+ * those who later declined) of all decided cases.
+ */
+export const DECISIONS = ["selected", "waitlisted", "rejected", "eliminated", "declined"] as const;
+export type Decision = (typeof DECISIONS)[number];
+export const DECISION_LABELS: Record<Decision | "pending", string> = {
+  selected: "Selected",
+  waitlisted: "Waitlisted",
+  rejected: "Rejected",
+  eliminated: "Eliminated",
+  declined: "Declined (selected, then turned it down)",
+  pending: "Awaiting decision",
+};
+
+export function committeeOutcome(s: StageStudent): Decision | "pending" | null {
+  if (s.decision && (DECISIONS as readonly string[]).includes(s.decision)) return s.decision as Decision;
+  if (s.status === "committee_review" || s.status === "home_visit_completed") return "pending";
+  return null;
+}
+
+export type CommitteeRow = {
+  label: string;
+  /** Cases with the committee (decided + pending). */
+  cases: number;
+  decided: number;
+  selected: number;
+  waitlisted: number;
+  notSelected: number;
+  declined: number;
+  pending: number;
+  selectedGirls: number;
+  selectedBoys: number;
+  /** Selected (incl. declined) of decided, or null when nothing decided. */
+  selectionRate: number | null;
+  avgVote: number | null;
+};
+
+function committeeRows(list: StageStudent[], key: (s: StageStudent) => string | null, keepOrder?: string[]): CommitteeRow[] {
+  const map = new Map<string, { row: CommitteeRow; voteSum: number; voted: number }>();
+  for (const s of list) {
+    const o = committeeOutcome(s);
+    if (!o) continue;
+    const label = key(s)?.trim() || NOT_RECORDED;
+    const e = map.get(label) ?? {
+      row: { label, cases: 0, decided: 0, selected: 0, waitlisted: 0, notSelected: 0, declined: 0, pending: 0, selectedGirls: 0, selectedBoys: 0, selectionRate: null, avgVote: null },
+      voteSum: 0,
+      voted: 0,
+    };
+    const r = e.row;
+    r.cases++;
+    if (o === "pending") r.pending++;
+    else {
+      r.decided++;
+      if (o === "selected" || o === "declined") {
+        if (o === "selected") r.selected++;
+        else r.declined++;
+        if (s.gender === "female") r.selectedGirls++;
+        else if (s.gender === "male") r.selectedBoys++;
+      } else if (o === "waitlisted") r.waitlisted++;
+      else r.notSelected++;
+    }
+    if (s.avg_vote !== null && s.votes > 0) {
+      e.voteSum += s.avg_vote;
+      e.voted++;
+    }
+    map.set(label, e);
+  }
+  const rows = [...map.values()].map(({ row, voteSum, voted }) => ({
+    ...row,
+    selectionRate: row.decided ? pct(row.selected + row.declined, row.decided) : null,
+    avgVote: voted ? Math.round((voteSum / voted) * 100) / 100 : null,
+  }));
+  if (keepOrder) return keepOrder.flatMap((k) => rows.filter((r) => r.label === k));
+  return rows.sort((a, b) => (a.label === NOT_RECORDED ? 1 : 0) - (b.label === NOT_RECORDED ? 1 : 0) || b.cases - a.cases || a.label.localeCompare(b.label));
+}
+
+export type CommitteeStats = {
+  cases: Split;
+  decided: Split;
+  selected: Split;
+  waitlisted: Split;
+  notSelected: Split;
+  declined: Split;
+  pending: Split;
+  selectionRate: number | null;
+  notSelectedRate: number | null;
+  waitlistRate: number | null;
+  /** Each decision with its count (for the breakdown bars). */
+  byDecision: { label: string; value: number }[];
+  /** Cases with at least one member vote / all cases. */
+  voted: number;
+  avgVote: number | null;
+  avgVotesPerCase: number | null;
+  /** Average vote of the selected vs. the not selected. */
+  voteBySelected: number | null;
+  voteByNotSelected: number | null;
+  byProvince: CommitteeRow[];
+  byGender: CommitteeRow[];
+  byNgo: CommitteeRow[];
+  byPoorLevel: CommitteeRow[];
+  byCategory: CommitteeRow[];
+  byGeneration: CommitteeRow[];
+  members: { name: string; votes: number; avgVote: number | null }[];
+  daily: TimeRow[];
+  monthly: TimeRow[];
+  findings: string[];
+};
+
+export const POOR_LEVELS = ["A+", "A", "A-", "B+", "B", "B-"];
+
+export function buildCommitteeStats(data: StageResults, cycleId: string, cycles: Cycle[]): CommitteeStats {
+  const inCycle = data.students.filter((s) => !cycleId || s.cycle_id === cycleId);
+  const rows = inCycle.flatMap((s) => {
+    const o = committeeOutcome(s);
+    return o ? [{ s, o }] : [];
+  });
+  const of = (...os: (Decision | "pending")[]) => rows.filter((r) => os.includes(r.o)).map((r) => r.s);
+  const decided = rows.filter((r) => r.o !== "pending").map((r) => r.s);
+  const selected = of("selected");
+  const declined = of("declined");
+  const notSelected = of("rejected", "eliminated");
+  const waitlisted = of("waitlisted");
+  const cases = rows.map((r) => r.s);
+  const voted = cases.filter((s) => s.votes > 0);
+  const avg = (l: StageStudent[]) => {
+    const v = l.filter((s) => s.votes > 0 && s.avg_vote !== null);
+    return v.length ? Math.round((v.reduce((n, s) => n + s.avg_vote!, 0) / v.length) * 100) / 100 : null;
+  };
+  const order = [...cycles].sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || a.name.localeCompare(b.name));
+  const cycleName = (s: StageStudent) => cycles.find((c) => c.id === s.cycle_id)?.name ?? null;
+  const genderLabel = (s: StageStudent) => (s.gender === "female" ? "Female" : s.gender === "male" ? "Male" : s.gender ? "Other" : null);
+
+  const memberMap = new Map<string, { votes: number; sum: number }>();
+  for (const m of data.committeeMembers.filter((x) => !cycleId || x.cycle_id === cycleId)) {
+    const e = memberMap.get(m.name) ?? { votes: 0, sum: 0 };
+    e.votes += m.votes;
+    e.sum += (m.avg_vote ?? 0) * m.votes;
+    memberMap.set(m.name, e);
+  }
+  const members = [...memberMap.entries()]
+    .map(([name, e]) => ({ name, votes: e.votes, avgVote: e.votes ? Math.round((e.sum / e.votes) * 100) / 100 : null }))
+    .sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name));
+
+  // Decisions over time: selected (+declined) / not selected / waitlisted.
+  const time = timeRows(
+    decided.map((s) => {
+      const o = committeeOutcome(s);
+      return { o: (o === "selected" || o === "declined" ? "pass" : o === "waitlisted" ? "reject" : "fail") as Outcome, date: s.decision_date };
+    }),
+  );
+
+  const selCount = selected.length + declined.length;
+  const findings: string[] = [];
+  if (decided.length) {
+    findings.push(`The committee has decided ${candidates(decided.length)}: ${pct(selCount, decided.length)}% selected, ${pct(waitlisted.length, decided.length)}% waitlisted, ${pct(notSelected.length, decided.length)}% not selected.`);
+    const selGirls = [...selected, ...declined].filter((s) => s.gender === "female").length;
+    if (selCount) findings.push(`Girls are ${pct(selGirls, selCount)}% of the selected students.`);
+    const vs = avg([...selected, ...declined]);
+    const vn = avg(notSelected);
+    if (vs !== null && vn !== null) findings.push(`Average member vote: ${vs} / 5 for selected students, ${vn} / 5 for those not selected.`);
+    if (declined.length) findings.push(`${candidates(declined.length)} turned the scholarship down after being selected.`);
+  }
+  const waitingCount = of("pending").length;
+  if (waitingCount) findings.push(`${candidates(waitingCount)} ${waitingCount === 1 ? "is" : "are"} waiting for a committee decision${voted.length ? ` (${pct(voted.length, cases.length)}% of all cases have at least one vote)` : ""}.`);
+
+  return {
+    cases: splitOf(cases),
+    decided: splitOf(decided),
+    selected: splitOf(selected),
+    waitlisted: splitOf(waitlisted),
+    notSelected: splitOf(notSelected),
+    declined: splitOf(declined),
+    pending: splitOf(of("pending")),
+    selectionRate: decided.length ? pct(selCount, decided.length) : null,
+    notSelectedRate: decided.length ? pct(notSelected.length, decided.length) : null,
+    waitlistRate: decided.length ? pct(waitlisted.length, decided.length) : null,
+    byDecision: ([...DECISIONS, "pending"] as const).map((d) => ({ label: DECISION_LABELS[d], value: rows.filter((r) => r.o === d).length })).filter((d) => d.value > 0),
+    voted: voted.length,
+    avgVote: avg(cases),
+    avgVotesPerCase: voted.length ? Math.round((voted.reduce((n, s) => n + s.votes, 0) / voted.length) * 10) / 10 : null,
+    voteBySelected: avg([...selected, ...declined]),
+    voteByNotSelected: avg(notSelected),
+    byProvince: committeeRows(inCycle, (s) => s.province),
+    byGender: committeeRows(inCycle, genderLabel),
+    byNgo: committeeRows(inCycle, (s) => s.ngo ?? "No NGO (direct)"),
+    byPoorLevel: committeeRows(inCycle.filter((s) => s.poor_level), (s) => s.poor_level, POOR_LEVELS),
+    byCategory: committeeRows(
+      inCycle.filter((s) => s.category),
+      (s) => CATEGORY_LABELS[s.category as SocialFormCategory] ?? s.category,
+      CATEGORY_ORDER.map((k) => CATEGORY_LABELS[k]),
+    ),
+    byGeneration: committeeRows(data.students, cycleName, order.map((c) => c.name)),
+    members,
+    ...time,
     findings,
   };
 }
