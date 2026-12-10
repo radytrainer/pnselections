@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { AlertTriangle, Award, BarChart3, Clock, Download, Undo2, UserX } from "lucide-react";
+import { AlertTriangle, Award, BarChart3, Clock, Download, IdCard, Undo2, UserX } from "lucide-react";
 import { listFinalists, updateStudent, type StudentListItem } from "@/services/studentService";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useRole } from "@/hooks/useRole";
@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ColumnDef } from "@tanstack/react-table";
 import { ResponsiveDataTable, type ResponsiveColumnMeta } from "@/components/tables/ResponsiveDataTable";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { CycleSelect } from "@/components/forms/CycleSelect";
 import { SearchInput, matchesSearch } from "@/components/forms/SearchInput";
 import { RoleGate } from "@/components/layout/RoleGate";
@@ -609,7 +609,27 @@ export default function FinalistPage() {
           </TabsList>
 
           <TabsContent value="final" className="mt-4 space-y-4">
-            <ListSearch value={search} onChange={setSearch} shown={shownSelected.length} total={selected.length} />
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <ListSearch value={search} onChange={setSearch} shown={shownSelected.length} total={selected.length} />
+              </div>
+              <RoleGate capability="createEditStudents">
+                {cycleId ? (
+                  <Link
+                    href={`/report/student-cards/${cycleId}`}
+                    className={buttonVariants({ size: "sm", variant: "outline", className: "gap-1.5" })}
+                  >
+                    <IdCard className="size-4" />
+                    Student cards
+                  </Link>
+                ) : (
+                  <Button variant="outline" size="sm" disabled title="Choose a selection cycle first">
+                    <IdCard className="size-4" />
+                    Student cards
+                  </Button>
+                )}
+              </RoleGate>
+            </div>
             <FinalistTable
               data={shownSelected}
               emptyLabel={selected.length === 0 ? "No students selected yet." : `No students match "${search}".`}

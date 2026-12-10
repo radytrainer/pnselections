@@ -11,6 +11,7 @@ import { applicationsRouter, publicApplicationRouter } from "./routes/applicatio
 import { annualReportRouter } from "./routes/annualReport";
 import { examReportRouter } from "./routes/examReport";
 import { isReportRouter } from "./routes/isReport";
+import { studentCardsRouter } from "./routes/studentCards";
 import { assessmentsRouter } from "./routes/assessments";
 import { writtenExamsRouter } from "./routes/writtenExams";
 import { interviewCentersRouter } from "./routes/interviewCenters";
@@ -106,6 +107,7 @@ export function createApp() {
   v1.use(annualReportRouter);
   v1.use(examReportRouter);
   v1.use(isReportRouter);
+  v1.use(studentCardsRouter);
   v1.use(miscRouter);
   v1.use(adminToolsRouter);
   app.use("/api/v1", v1);
