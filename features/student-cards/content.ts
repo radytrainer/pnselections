@@ -25,16 +25,18 @@ export function isCardTemplate(v: unknown): v is CardTemplate {
   return CARD_TEMPLATES.some((t) => t.id === v);
 }
 
-export type CardSizeId = "badge" | "cr80" | "custom";
+export type CardSizeId = "pnc" | "badge" | "cr80" | "custom";
 
 export type CardSize = { id: CardSizeId; name: string; w: number; h: number; landscape: boolean; cols: number; rows: number };
 
 /**
- * Card sizes in millimetres, with how they sit on an A4 sheet. "badge" fits a
+ * Card sizes in millimetres, with how they sit on an A4 sheet. "pnc" is the
+ * size PNC's badge holders take (the default); "badge" fits a
  * standard 3 × 4 inch vertical badge holder; "cr80" is the bank-card size;
  * "custom" takes the width and height staff enter.
  */
 export const CARD_SIZES: CardSize[] = [
+  { id: "pnc", name: "PNC card (7.3 × 10.22 cm)", w: 73, h: 102.2, landscape: false, cols: 2, rows: 2 },
   { id: "badge", name: "Badge holder (3 × 4 in)", w: 76, h: 102, landscape: false, cols: 2, rows: 2 },
   { id: "cr80", name: "ID card (54 × 85.6 mm)", w: 54, h: 85.6, landscape: true, cols: 4, rows: 2 },
   { id: "custom", name: "Custom size", w: 74, h: 93, landscape: false, cols: 2, rows: 2 },
@@ -92,7 +94,7 @@ export function resolveSize(s: { size?: unknown; customW?: unknown; customH?: un
 }
 
 export type StudentCardSettings = {
-  /** Printed size; default the 3 × 4 in badge-holder size. */
+  /** Printed size; default PNC's own 7.3 × 10.22 cm card. */
   size?: CardSizeId;
   /** Millimetres, for the custom size. */
   customW?: number;

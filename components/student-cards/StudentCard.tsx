@@ -37,9 +37,9 @@ export function cardSizeVars(size: CardSize): CSSProperties {
 }
 
 export const CARD_CSS = `
-.sc-box { width: var(--cw, 76mm); height: var(--ch, 102mm); overflow: hidden; position: relative; }
+.sc-box { width: var(--cw, 73mm); height: var(--ch, 102.2mm); overflow: hidden; position: relative; }
 .sc-box.sc-round { border-radius: 3mm; box-shadow: 0 1px 6px rgba(15, 39, 68, 0.18); }
-.sc { width: var(--cpx, 510px); height: 685px; transform: scale(var(--cscale, 0.5628)); transform-origin: 0 0; position: relative; overflow: hidden;
+.sc { width: var(--cpx, 489px); height: 685px; transform: scale(var(--cscale, 0.5639)); transform-origin: 0 0; position: relative; overflow: hidden;
   background: #fff; font-family: var(--font-geist-sans), system-ui, sans-serif; color: #0F2744; display: flex; flex-direction: column; }
 .sc, .sc * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .sc-mono { font-family: var(--font-geist-mono), ui-monospace, monospace; }
