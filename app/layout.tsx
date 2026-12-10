@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Battambang, Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthSync } from "@/components/layout/AuthSync";
@@ -7,20 +7,28 @@ import { ServiceWorkerRegister } from "@/components/layout/ServiceWorkerRegister
 import { OfflineBanner } from "@/components/layout/OfflineBanner";
 import "./globals.css";
 
-const geistSans = Geist({
+// Fonts are bundled in app/fonts (SIL Open Font License, see the LICENSE files
+// there) so the build never has to download them from Google Fonts.
+const geistSans = localFont({
+  src: "./fonts/Geist-Variable.woff2",
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  weight: "100 900",
 });
 
-const geistMono = Geist_Mono({
+const geistMono = localFont({
+  src: "./fonts/GeistMono-Variable.woff2",
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: "100 900",
+  adjustFontFallback: false,
+  fallback: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
 });
 
-const battambang = Battambang({
+const battambang = localFont({
+  src: [
+    { path: "./fonts/battambang-khmer-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/battambang-khmer-700-normal.woff2", weight: "700", style: "normal" },
+  ],
   variable: "--font-battambang",
-  subsets: ["khmer"],
-  weight: ["400", "700"],
 });
 
 export const metadata: Metadata = {
