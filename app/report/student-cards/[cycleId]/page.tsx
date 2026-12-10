@@ -25,7 +25,12 @@ import {
   CARD_TEMPLATES,
   DEFAULT_BACK_TEXT,
   CUSTOM_LIMITS,
+  SIZE_UNITS,
+  fromMm,
   resolveSize,
+  sizeUnit,
+  toMm,
+  type SizeUnit,
   LABEL_PATTERN,
   cardId,
   qrText,
@@ -436,33 +441,19 @@ export default function StudentCardsPage() {
                 </Button>
               ))}
               <span className="text-xs text-muted-foreground">
-                {size.w} × {size.h} mm · {perSheet} per A4 sheet
+                {size.w} × {size.h} mm
+                {resolved.customUnit !== "mm" && size.id === "custom"
+                  ? ` (${fromMm(size.w, resolved.customUnit)} × ${fromMm(size.h, resolved.customUnit)} ${sizeUnit(resolved.customUnit).label})`
+                  : ""}{" "}
+                · {perSheet} per A4 sheet
               </span>
               {size.id === "custom" && (
-                <span className="flex items-center gap-1.5 text-xs">
-                  <Input
-                    type="number"
-                    aria-label="Card width in millimetres"
-                    className="h-8 w-20"
-                    min={CUSTOM_LIMITS.min}
-                    max={CUSTOM_LIMITS.maxW}
-                    step={0.5}
-                    value={settings.customW ?? size.w}
-                    onChange={(e) => patch({ customW: Number(e.target.value) })}
-                  />
-                  ×
-                  <Input
-                    type="number"
-                    aria-label="Card height in millimetres"
-                    className="h-8 w-20"
-                    min={CUSTOM_LIMITS.min}
-                    max={CUSTOM_LIMITS.maxH}
-                    step={0.5}
-                    value={settings.customH ?? size.h}
-                    onChange={(e) => patch({ customH: Number(e.target.value) })}
-                  />
-                  mm (width × height)
-                </span>
+                <CustomSizeInputs
+                  w={settings.customW ?? size.w}
+                  h={settings.customH ?? size.h}
+                  unit={resolved.customUnit}
+                  onChange={(p) => patch(p)}
+                />
               )}
             </div>
             <h2 className="text-sm font-semibold">Card design</h2>
@@ -564,5 +555,76 @@ export default function StudentCardsPage() {
         {printing && <CardSheets cards={printed} label={label} settings={resolved} signatureUrl={signatureUrl} />}
       </div>
     </div>
+  );
+}
+
+/**
+ * Width × height for the custom card size, in mm, cm, inch or px. What staff
+ * type is kept as typed; the settings always store millimetres.
+ */
+function CustomSizeInputs({
+  w,
+  h,
+  unit,
+  onChange,
+}: {
+  w: number;
+  h: number;
+  unit: SizeUnit;
+  onChange: (p: Partial<StudentCardSettings>) => void;
+}) {
+  const [draft, setDraft] = useState({ unit, w: fromMm(w, unit), h: fromMm(h, unit) });
+  // Show the stored size again when the unit changes (or the settings load).
+  const shown = draft.unit === unit ? draft : { unit, w: fromMm(w, unit), h: fromMm(h, unit) };
+  const u = sizeUnit(unit);
+  const min = Number(fromMm(CUSTOM_LIMITS.min, unit));
+
+  function edit(side: "w" | "h", text: string) {
+    setDraft({ ...shown, [side]: text });
+    const n = Number(text);
+    if (text.trim() !== "" && Number.isFinite(n)) onChange(side === "w" ? { customW: toMm(n, unit) } : { customH: toMm(n, unit) });
+  }
+
+  return (
+    <span className="flex flex-wrap items-center gap-1.5 text-xs">
+      <Input
+        type="number"
+        aria-label={`Card width in ${u.label}`}
+        className="h-8 w-24"
+        min={min}
+        max={Number(fromMm(CUSTOM_LIMITS.maxW, unit))}
+        step={u.step}
+        value={shown.w}
+        onChange={(e) => edit("w", e.target.value)}
+      />
+      ×
+      <Input
+        type="number"
+        aria-label={`Card height in ${u.label}`}
+        className="h-8 w-24"
+        min={min}
+        max={Number(fromMm(CUSTOM_LIMITS.maxH, unit))}
+        step={u.step}
+        value={shown.h}
+        onChange={(e) => edit("h", e.target.value)}
+      />
+      <select
+        aria-label="Unit"
+        className="h-8 rounded-md border bg-white px-2 text-xs"
+        value={unit}
+        onChange={(e) => {
+          const next = e.target.value as SizeUnit;
+          setDraft({ unit: next, w: fromMm(w, next), h: fromMm(h, next) });
+          onChange({ customUnit: next });
+        }}
+      >
+        {SIZE_UNITS.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.label}
+          </option>
+        ))}
+      </select>
+      <span className="text-muted-foreground">width × height{unit === "px" ? " (96 px = 1 inch)" : ""}</span>
+    </span>
   );
 }

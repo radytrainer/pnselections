@@ -42,6 +42,30 @@ export const CARD_SIZES: CardSize[] = [
 
 export const CUSTOM_LIMITS = { min: 40, maxW: 130, maxH: 180 };
 
+/** Units for entering a custom size; values are always stored in millimetres. px are CSS pixels (96 per inch). */
+export const SIZE_UNITS = [
+  { id: "mm", label: "mm", perUnit: 1, decimals: 1, step: 0.5 },
+  { id: "cm", label: "cm", perUnit: 10, decimals: 2, step: 0.1 },
+  { id: "in", label: "inch", perUnit: 25.4, decimals: 2, step: 0.05 },
+  { id: "px", label: "px", perUnit: 25.4 / 96, decimals: 0, step: 1 },
+] as const;
+
+export type SizeUnit = (typeof SIZE_UNITS)[number]["id"];
+
+export function sizeUnit(id: unknown) {
+  return SIZE_UNITS.find((u) => u.id === id) ?? SIZE_UNITS[0];
+}
+
+/** Millimetres shown in a unit, rounded for display. */
+export function fromMm(mm: number, unit: SizeUnit): string {
+  const u = sizeUnit(unit);
+  return String(Number((mm / u.perUnit).toFixed(u.decimals)));
+}
+
+export function toMm(value: number, unit: SizeUnit): number {
+  return Math.round(value * sizeUnit(unit).perUnit * 100) / 100;
+}
+
 /** Best fit on A4 (8 mm margins, 6 mm gaps): the orientation that holds more cards. */
 function layoutFor(w: number, h: number) {
   const fit = (pw: number, ph: number) => ({
@@ -73,6 +97,8 @@ export type StudentCardSettings = {
   /** Millimetres, for the custom size. */
   customW?: number;
   customH?: number;
+  /** Unit the custom size is entered in (stored in mm either way). */
+  customUnit?: SizeUnit;
   /** Card design; default "circuit". */
   template?: CardTemplate;
   /** Free text shown as "GENERATION" and used as the ID prefix, e.g. PNC2027. */
@@ -100,6 +126,7 @@ export function resolveSettings(s: StudentCardSettings): ResolvedCardSettings {
     size: resolveSize(s).id,
     customW: resolveSize({ ...s, size: "custom" }).w,
     customH: resolveSize({ ...s, size: "custom" }).h,
+    customUnit: sizeUnit(s.customUnit).id,
     label: (s.label ?? "").trim() || defaultLabel(),
     backText: s.backText ?? DEFAULT_BACK_TEXT,
     issued: s.issued ?? "",
