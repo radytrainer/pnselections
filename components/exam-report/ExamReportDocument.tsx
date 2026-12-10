@@ -153,7 +153,7 @@ export function H3({ children }: { children: ReactNode }) {
   return <h3 style={{ margin: "12pt 0 5pt", fontSize: "12pt", fontWeight: 700, color: T.navy }}>{children}</h3>;
 }
 
-function Paras({ text }: { text?: string }) {
+export function Paras({ text }: { text?: string }) {
   return (
     <>
       {paragraphs(text).map((p, i) => (
@@ -165,7 +165,7 @@ function Paras({ text }: { text?: string }) {
   );
 }
 
-function Note({ title, text }: { title: string; text: string }) {
+export function Note({ title, text }: { title: string; text: string }) {
   if (!text.trim()) return null;
   return (
     <div className="er-keep" style={{ borderLeft: `3pt solid ${T.orange}`, background: `${T.orange}14`, padding: "7pt 10pt", margin: "8pt 0 10pt", borderRadius: "0 4pt 4pt 0" }}>
@@ -259,7 +259,7 @@ export function Empty({ text = "No exam results recorded for this cycle yet." }:
   return <p style={{ color: T.muted, fontStyle: "italic" }}>{text}</p>;
 }
 
-function Photos({ photos, height }: { photos?: ReportPhoto[]; height?: string }) {
+export function Photos({ photos, height }: { photos?: ReportPhoto[]; height?: string }) {
   const list = (photos ?? []).filter((p) => p.path);
   if (!list.length) return null;
   const cols = list.length === 1 ? 1 : 2;
@@ -870,8 +870,16 @@ function Recommendations({ m, n }: { m: ExamReportModel; n: string }) {
   return (
     <Sheet>
       <Head n={n} title="Recommendations" />
-      <ol style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: "6pt" }}>
-        {lines(m.content.texts?.recommendations).map((l, i) => (
+      <NumberedList items={lines(m.content.texts?.recommendations)} />
+    </Sheet>
+  );
+}
+
+/** Numbered recommendation cards. Shared with the Information Sessions Report. */
+export function NumberedList({ items }: { items: string[] }) {
+  return (
+    <ol style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: "6pt" }}>
+      {items.map((l, i) => (
           <li key={i} className="er-keep" style={{ display: "flex", gap: "10pt", alignItems: "flex-start", background: T.soft, borderRadius: "5pt", padding: "7pt 10pt" }}>
             <span style={{ flexShrink: 0, width: "18pt", height: "18pt", borderRadius: "50%", background: T.orange, color: "#fff", fontWeight: 800, fontSize: "9pt", display: "flex", alignItems: "center", justifyContent: "center" }}>
               {i + 1}
@@ -879,8 +887,7 @@ function Recommendations({ m, n }: { m: ExamReportModel; n: string }) {
             <span style={{ paddingTop: "1pt" }}>{l}</span>
           </li>
         ))}
-      </ol>
-    </Sheet>
+    </ol>
   );
 }
 

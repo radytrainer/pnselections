@@ -5,9 +5,11 @@
  * someone clicks "Download Word".
  */
 import type { IBorderOptions, ITableCellOptions, Paragraph as TParagraph, Table as TTable, TextRun as TTextRun, ImageRun as TImageRun } from "docx";
+import { fetchReportImage, type ReportImage } from "@/app/report/students/[studentId]/reportImages";
 import { barChart } from "@/features/exam-report/docx";
-import { IS_SECTIONS } from "@/components/is-report/ISReportDocument";
-import { describeDates, fmt, pct, shortDate, summarySentence, TOP_SCHOOLS, type Bar, type GroupRow, type ISReportModel } from "./model";
+import { reportPhotoUrl } from "@/services/annualReportService";
+import type { ReportPhoto } from "./content";
+import { describeDates, fmt, isReportSections, lines, paragraphs, pct, shortDate, summarySentence, TOP_SCHOOLS, type Bar, type GroupRow, type ISReportModel } from "./model";
 
 const NAVY = "00427A";
 const ORANGE = "F28C28";
@@ -144,12 +146,70 @@ export async function downloadISReportDocx(m: ISReportModel) {
     );
   };
 
+  const paras = (text?: string) => paragraphs(text).map((x) => para(x));
+  const img = (im: { data: ArrayBuffer; width: number; height: number }, maxW: number, maxH: number) => {
+    const sc = Math.min(maxW / im.width, maxH / im.height);
+    return new ImageRun({ type: "jpg", data: im.data, transformation: { width: Math.round(im.width * sc), height: Math.round(im.height * sc) } });
+  };
+  // Staff comments: orange box under a section's figures.
+  const note = (title: string, text?: string): Block[] =>
+    text?.trim()
+      ? [
+          new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            borders: tableNoBorders,
+            rows: [
+              new TableRow({
+                cantSplit: true,
+                children: [
+                  cell([p([t(title.toUpperCase(), { bold: true, color: ORANGE, size: 19 })], { after: 60 }), ...paragraphs(text).map((x) => p([t(x)], { align: AlignmentType.JUSTIFIED, after: 80 }))], {
+                    fill: "FFF5EB",
+                    borders: { ...noBorders, left: { style: BorderStyle.SINGLE, size: 24, color: ORANGE } },
+                    margin: 120,
+                  }),
+                ],
+              }),
+            ],
+          }),
+          p([], { after: 120 }),
+        ]
+      : [];
+  // Photos: fetched once, resized; one = full width, more = two per row; captions under each.
+  const photoCache = new Map<string, ReportImage | null>();
+  const loadPhoto = async (path: string) => {
+    if (!photoCache.has(path)) photoCache.set(path, await fetchReportImage(reportPhotoUrl(path, 768), 1000));
+    return photoCache.get(path) ?? null;
+  };
+  const photos = async (list?: ReportPhoto[]): Promise<Block[]> => {
+    const loaded = (await Promise.all((list ?? []).map(async (ph) => ({ ph, im: await loadPhoto(ph.path) })))).filter((x): x is { ph: ReportPhoto; im: ReportImage } => !!x.im);
+    if (!loaded.length) return [];
+    const caption = (ph: ReportPhoto) => (ph.caption?.trim() ? [p([t(ph.caption, { italics: true, color: MUTED, size: 17 })], { align: AlignmentType.CENTER, after: 0 })] : []);
+    if (loaded.length === 1) {
+      return [p([img(loaded[0].im, 600, 330)], { align: AlignmentType.CENTER, after: 40 }), ...caption(loaded[0].ph), p([], { after: 160 })];
+    }
+    const rows: InstanceType<typeof TableRow>[] = [];
+    for (let i = 0; i < loaded.length; i += 2) {
+      rows.push(
+        new TableRow({
+          cantSplit: true,
+          children: [loaded[i], loaded[i + 1]].map((x) =>
+            cell(x ? [p([img(x.im, 290, 200)], { align: AlignmentType.CENTER, after: 40 }), ...caption(x.ph)] : [p([])], { width: 50, borders: noBorders, margin: 40 }),
+          ),
+        }),
+      );
+    }
+    return [new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, borders: tableNoBorders, rows }), p([], { after: 160 })];
+  };
+
   // ---- Sections ------------------------------------------------------------
+  const texts = m.content.texts ?? {};
+  const sectionList = isReportSections(m);
+  const num = (key: string) => sectionList.find((x) => x.key === key)?.n ?? "";
   const tt = m.totals;
   const r = tt.registrations;
   const total = r.total;
   const summary: Block[] = [
-    ...chapter("01", "Summary", "Reaching students before the entrance exam"),
+    ...chapter(num("summary"), "Summary", "Reaching students before the entrance exam"),
     ...tiles([
       { value: fmt(tt.sessions), label: "Information sessions", accent: true },
       { value: fmt(tt.provinces), label: "Provinces visited" },
@@ -178,12 +238,13 @@ export async function downloadISReportDocx(m: ISReportModel) {
     ...groupTable(m.byPresenter, "Presenter"),
     h3("By province of the session"),
     ...groupTable(m.bySessionProvince, "Province"),
+    ...note("Comments", texts.summary_comment),
   ];
 
   const s = m.sessions;
   const sum = (k: "registrations" | "girls" | "boys" | "ngo" | "added") => s.reduce((n, x) => n + x[k], 0);
   const sessions: Block[] = [
-    ...chapter("02", "Sessions held", "Every session of the cycle, in date order"),
+    ...chapter(num("sessions"), "Sessions held", "Every session of the cycle, in date order"),
     ...(s.length
       ? table(
           ["Date", "Session", "Presenter", "Registered", "Girls", "Boys", "NGO", "Added"],
@@ -196,10 +257,12 @@ export async function downloadISReportDocx(m: ISReportModel) {
           },
         )
       : [empty("No sessions recorded for this cycle yet.")]),
+    ...(m.content.photos?.sessions?.length ? [h3("Photos of the sessions"), ...(await photos(m.content.photos.sessions))] : []),
+    ...note("Comments", texts.sessions_comment),
   ];
 
   const registrants: Block[] = [
-    ...chapter("03", "Who registered", "Home province, school grade, age and chosen exam center"),
+    ...chapter(num("registrants"), "Who registered", "Home province, school grade, age and chosen exam center"),
     h3("Home province"),
     ...(await chart(m.homeProvinces, CYAN, total)),
     h3("School grade"),
@@ -208,10 +271,11 @@ export async function downloadISReportDocx(m: ISReportModel) {
     ...(await chart(m.ages, ORANGE, total)),
     h3("Exam center chosen"),
     ...(await chart(m.examCenters, NAVY, total)),
+    ...note("Comments", texts.registrants_comment),
   ];
 
   const schools: Block[] = [
-    ...chapter("04", "Schools and partner NGOs", `The ${TOP_SCHOOLS} high schools with the most registrations, and NGO referrals`),
+    ...chapter(num("schools"), "Schools and partner NGOs", `The ${TOP_SCHOOLS} high schools with the most registrations, and NGO referrals`),
     h3("High schools"),
     ...(m.schools.length
       ? table(
@@ -224,7 +288,59 @@ export async function downloadISReportDocx(m: ISReportModel) {
     ...(tt.ngo
       ? [para(`${fmt(tt.ngo)} of the ${fmt(tt.ngoAnswered)} students asked (${pct(tt.ngo, tt.ngoAnswered)}%) registered through a partner NGO.`), ...(await chart(m.ngos, ORANGE, tt.ngo))]
       : [empty("No student registered through a partner NGO.")]),
+    ...note("Comments", texts.schools_comment),
   ];
+
+  const sectionBlocks = async (key: string, n: string, title: string, customId?: string): Promise<Block[]> => {
+    switch (key) {
+      case "intro":
+        return [
+          ...chapter(n, "Introduction", "Career guidance and information sessions"),
+          ...(texts.intro?.trim() ? paras(texts.intro) : [para(summarySentence(m))]),
+          ...(texts.method?.trim() ? [h3("How the sessions were organised"), ...paras(texts.method)] : []),
+          ...(await photos(m.content.photos?.intro)),
+        ];
+      case "summary":
+        return summary;
+      case "sessions":
+        return sessions;
+      case "registrants":
+        return registrants;
+      case "schools":
+        return schools;
+      case "recommendations":
+        return [
+          ...chapter(n, title),
+          ...lines(texts.recommendations)
+            .map(
+              (l, i) =>
+                new Table({
+                  width: { size: 100, type: WidthType.PERCENTAGE },
+                  borders: tableNoBorders,
+                  rows: [
+                    new TableRow({
+                      cantSplit: true,
+                      children: [
+                        cell([p([t(String(i + 1), { bold: true, color: "FFFFFF", size: 20 })], { align: AlignmentType.CENTER, after: 0 })], { width: 6, fill: ORANGE, borders: noBorders, margin: 80 }),
+                        cell([p([t(l)], { after: 0 })], { width: 94, fill: SOFT, borders: noBorders, margin: 80 }),
+                      ],
+                    }),
+                  ],
+                }),
+            )
+            .flatMap((tbl) => [tbl, p([], { after: 80 })]),
+        ];
+      case "conclusion":
+        return [...chapter(n, title), ...paras(texts.conclusion), ...(await photos(m.content.photos?.conclusion))];
+      default: {
+        const c = m.content.custom?.find((x) => x.id === customId);
+        if (!c) return [];
+        return [...chapter(n, title), ...paras(c.text), ...(await photos(c.photos))];
+      }
+    }
+  };
+  const body: Block[] = [];
+  for (const x of sectionList) body.push(...(await sectionBlocks(x.key, x.n, x.title, x.customId)));
 
   // ---- Cover + contents ----------------------------------------------------
   const logoWhite = await fetch("/brand/pn-logo-white.png").then((res) => (res.ok ? res.arrayBuffer() : null)).catch(() => null);
@@ -256,15 +372,17 @@ export async function downloadISReportDocx(m: ISReportModel) {
       fill: SOFT,
       margin: 300,
     });
+  const coverPhoto = m.content.photos?.cover?.[0] ? await loadPhoto(m.content.photos.cover[0].path) : null;
   const cover: Block[] = [
     banner,
-    p([], { after: 1400 }),
+    p([], { after: coverPhoto ? 300 : 1400 }),
+    ...(coverPhoto ? [p([img(coverPhoto, 620, 360)], { align: AlignmentType.CENTER, after: 300 })] : []),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       borders: { ...tableNoBorders, insideVertical: { style: BorderStyle.SINGLE, size: 24, color: "FFFFFF" } },
       rows: [new TableRow({ children: [big(fmt(tt.sessions), "sessions"), big(fmt(total), "students registered"), big(`${pct(r.female, total)}%`, "girls")] })],
     }),
-    p([], { after: 2400 }),
+    p([], { after: coverPhoto ? 300 : 2400 }),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       borders: { ...tableNoBorders, top: line },
@@ -278,7 +396,7 @@ export async function downloadISReportDocx(m: ISReportModel) {
       border: { bottom: { style: BorderStyle.SINGLE, size: 18, color: ORANGE, space: 4 } },
       children: [new TextRun({ text: "Contents", font: FONT, size: 42, bold: true, color: NAVY })],
     }),
-    ...IS_SECTIONS.map((x) => p([t(`${x.n}    `, { bold: true, color: ORANGE, size: 23 }), t(x.title, { bold: true, color: NAVY, size: 23 })], { after: 120 })),
+    ...sectionList.map((x) => p([t(`${x.n}    `, { bold: true, color: ORANGE, size: 23 }), t(x.title, { bold: true, color: NAVY, size: 23 })], { after: 120 })),
     p([], { after: 300 }),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
@@ -322,7 +440,7 @@ export async function downloadISReportDocx(m: ISReportModel) {
             ],
           }),
         },
-        children: [...contents, ...summary, ...sessions, ...registrants, ...schools],
+        children: [...contents, ...body],
       },
     ],
   });

@@ -3,10 +3,11 @@
  * (components/is-report/ISReportDocument.tsx) and the Word file (./docx.ts),
  * built from the cycle's sessions and their registrations.
  */
-import { fmt, pct, type Count } from "@/features/exam-report/model";
+import { fmt, lines, paragraphs, pct, sectionNumber, type Count } from "@/features/exam-report/model";
+import type { ISReportContent } from "./content";
 import { presenterLabel, type InformationSession, type IsReportRegistration } from "@/services/informationSessionService";
 
-export { fmt, pct, type Count };
+export { fmt, lines, paragraphs, pct, sectionNumber, type Count };
 
 export type Bar = { label: string; value: number };
 
@@ -52,9 +53,14 @@ export type ISReportModel = {
   ages: Bar[];
   schools: { name: string; total: number; girls: number }[];
   ngos: Bar[];
+  /** What staff wrote (title, texts, photos, extra sections). */
+  content: ISReportContent;
 };
 
 export const TOP_SCHOOLS = 15;
+export const DEFAULT_TITLE = "Information Sessions Report";
+export const DEFAULT_SUBTITLE = "Outreach and student registration";
+export const DEFAULT_PREPARED_BY = "Selection Team, Passerelles numériques Cambodia";
 
 export function longDate(iso: string) {
   const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
@@ -112,7 +118,7 @@ function group(sessions: InformationSession[], key: (s: InformationSession) => s
   return [...map.values()].sort((a, b) => last(a) - last(b) || b.registrations - a.registrations || a.label.localeCompare(b.label));
 }
 
-export function buildISReportModel(cycleName: string, sessions: InformationSession[], regs: IsReportRegistration[]): ISReportModel {
+export function buildISReportModel(cycleName: string, sessions: InformationSession[], regs: IsReportRegistration[], content: ISReportContent = {}): ISReportModel {
   const sorted = [...sessions].sort((a, b) => (a.session_date ?? "9999").localeCompare(b.session_date ?? "9999") || a.name.localeCompare(b.name));
   const dated = sorted.map((s) => s.session_date).filter((d): d is string => !!d);
   const sessionDate = new Map(sessions.map((s) => [s.id, s.session_date]));
@@ -140,10 +146,11 @@ export function buildISReportModel(cycleName: string, sessions: InformationSessi
   const fromNgo = regs.filter((r) => r.from_ngo);
 
   return {
-    title: "Information Sessions Report",
-    subtitle: "Outreach and student registration",
+    title: content.title?.trim() || DEFAULT_TITLE,
+    subtitle: content.subtitle?.trim() || DEFAULT_SUBTITLE,
     cycleName,
-    preparedBy: "Selection Team, Passerelles numériques Cambodia",
+    preparedBy: content.preparedBy?.trim() || DEFAULT_PREPARED_BY,
+    content,
     generatedOn: longDate(new Date().toISOString()),
     dates: dated.length ? { first: dated[0], last: dated[dated.length - 1] } : null,
     sessions: sorted.map((s) => ({
@@ -198,4 +205,25 @@ export function summarySentence(m: ISReportModel): string {
     parts.push("No student has registered yet.");
   }
   return parts.join(" ");
+}
+
+/** A report section in print order. Custom sections carry their id. */
+export type ISSection = { key: string; n: string; title: string; customId?: string };
+
+/** Which sections print, in order (shared by the printable page and the Word file so numbering matches). */
+export function isReportSections(m: ISReportModel): ISSection[] {
+  const t = (k: "intro" | "method" | "recommendations" | "conclusion") => m.content.texts?.[k]?.trim() ?? "";
+  const list: Omit<ISSection, "n">[] = [
+    ...(t("intro") || t("method") || m.content.photos?.intro?.length ? [{ key: "intro", title: "Introduction" }] : []),
+    { key: "summary", title: "Summary" },
+    { key: "sessions", title: "Sessions held" },
+    { key: "registrants", title: "Who registered" },
+    { key: "schools", title: "Schools and partner NGOs" },
+    ...(m.content.custom ?? [])
+      .filter((c) => c.title.trim() || c.text.trim() || c.photos?.length)
+      .map((c) => ({ key: `custom-${c.id}`, title: c.title.trim() || "Untitled section", customId: c.id })),
+    ...(lines(t("recommendations")).length ? [{ key: "recommendations", title: "Recommendations" }] : []),
+    ...(t("conclusion") || m.content.photos?.conclusion?.length ? [{ key: "conclusion", title: "Conclusion" }] : []),
+  ];
+  return list.map((s, i) => ({ ...s, n: sectionNumber(i) }));
 }

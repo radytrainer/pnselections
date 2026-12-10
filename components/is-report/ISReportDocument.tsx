@@ -1,7 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
 import type { ReactNode } from "react";
-import { Bars, CoverFact, Empty, GenderBar, H3, Head as ExamHead, REPORT_CSS, Sheet as ExamSheet, T, Tiles } from "@/components/exam-report/ExamReportDocument";
-import { describeDates, fmt, pct, shortDate, summarySentence, TOP_SCHOOLS, type Bar, type GroupRow, type ISReportModel } from "@/features/is-report/model";
+import { Bars, CoverFact, Empty, GenderBar, H3, Head as ExamHead, Note, NumberedList, Paras, Photos, REPORT_CSS, Sheet as ExamSheet, T, Tiles } from "@/components/exam-report/ExamReportDocument";
+import { describeDates, fmt, isReportSections, lines, pct, shortDate, summarySentence, TOP_SCHOOLS, type Bar, type GroupRow, type ISReportModel, type ISSection } from "@/features/is-report/model";
+import { reportPhotoUrl } from "@/services/annualReportService";
 
 /**
  * The Information Sessions Report as A4 pages: the print view
@@ -16,24 +17,75 @@ const Sheet = ({ children, className }: { children: ReactNode; className?: strin
 );
 const Head = (props: { n: string; title: string; lead?: string }) => <ExamHead {...props} kicker="Information sessions" />;
 
-export const IS_SECTIONS = [
-  { n: "01", title: "Summary" },
-  { n: "02", title: "Sessions held" },
-  { n: "03", title: "Who registered" },
-  { n: "04", title: "Schools and partner NGOs" },
-] as const;
-
 export function ISReportDocument({ m }: { m: ISReportModel }) {
+  const sections = isReportSections(m);
+  const texts = m.content.texts ?? {};
+  const render = (s: ISSection) => {
+    switch (s.key) {
+      case "intro":
+        return <Introduction m={m} n={s.n} />;
+      case "summary":
+        return <Summary m={m} n={s.n} />;
+      case "sessions":
+        return <Sessions m={m} n={s.n} />;
+      case "registrants":
+        return <Registrants m={m} n={s.n} />;
+      case "schools":
+        return <Schools m={m} n={s.n} />;
+      case "recommendations":
+        return (
+          <Sheet>
+            <Head n={s.n} title="Recommendations" />
+            <NumberedList items={lines(texts.recommendations)} />
+          </Sheet>
+        );
+      case "conclusion":
+        return (
+          <Sheet>
+            <Head n={s.n} title="Conclusion" />
+            <Paras text={texts.conclusion} />
+            <Photos photos={m.content.photos?.conclusion} />
+          </Sheet>
+        );
+      default: {
+        const c = m.content.custom?.find((x) => x.id === s.customId);
+        if (!c) return null;
+        return (
+          <Sheet>
+            <Head n={s.n} title={s.title} />
+            <Paras text={c.text} />
+            <Photos photos={c.photos} />
+          </Sheet>
+        );
+      }
+    }
+  };
   return (
     <div className="er-doc">
       <style>{REPORT_CSS}</style>
       <Cover m={m} />
-      <Contents m={m} />
-      <Summary m={m} />
-      <Sessions m={m} />
-      <Registrants m={m} />
-      <Schools m={m} />
+      <Contents m={m} sections={sections} />
+      {sections.map((s) => (
+        <div key={s.key}>{render(s)}</div>
+      ))}
     </div>
+  );
+}
+
+function Introduction({ m, n }: { m: ISReportModel; n: string }) {
+  const t = m.content.texts ?? {};
+  return (
+    <Sheet>
+      <Head n={n} title="Introduction" lead="Career guidance and information sessions" />
+      {t.intro?.trim() ? <Paras text={t.intro} /> : <p>{summarySentence(m)}</p>}
+      {t.method?.trim() && (
+        <>
+          <H3>How the sessions were organised</H3>
+          <Paras text={t.method} />
+        </>
+      )}
+      <Photos photos={m.content.photos?.intro} />
+    </Sheet>
   );
 }
 
@@ -44,6 +96,7 @@ function BarsOrEmpty({ items, total, color }: { items: Bar[]; total?: number; co
 }
 
 function Cover({ m }: { m: ISReportModel }) {
+  const photo = m.content.photos?.cover?.[0];
   return (
     <Sheet className="er-cover">
       <div style={{ background: T.navy, color: "#fff", padding: "14mm 16mm 12mm", position: "relative", overflow: "hidden" }}>
@@ -57,7 +110,18 @@ function Cover({ m }: { m: ISReportModel }) {
         </div>
       </div>
       <div style={{ height: "5pt", background: T.orange }} />
-      <div style={{ flex: 1, background: T.soft, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10mm", minHeight: 0 }}>
+      {photo && (
+        <div style={{ flex: 1, position: "relative", minHeight: 0 }}>
+          <img src={reportPhotoUrl(photo.path, 768)} alt={photo.caption ?? ""} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+        </div>
+      )}
+      <div
+        style={
+          photo
+            ? { background: T.soft, display: "flex", justifyContent: "center", padding: "7mm 0" }
+            : { flex: 1, background: T.soft, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10mm", minHeight: 0 }
+        }
+      >
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 44mm)", gap: "6mm", textAlign: "center" }}>
           {[
             { v: fmt(m.totals.sessions), l: "sessions" },
@@ -70,7 +134,7 @@ function Cover({ m }: { m: ISReportModel }) {
             </div>
           ))}
         </div>
-        <img src="/brand/pn-mark.png" alt="" style={{ width: "40mm", opacity: 0.12 }} />
+        {!photo && <img src="/brand/pn-mark.png" alt="" style={{ width: "40mm", opacity: 0.12 }} />}
       </div>
       <div style={{ padding: "8mm 16mm 10mm", display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8mm", fontSize: "9pt", borderTop: `1px solid ${T.line}` }}>
         <CoverFact label="Session dates" value={describeDates(m.dates) ?? "—"} />
@@ -81,14 +145,14 @@ function Cover({ m }: { m: ISReportModel }) {
   );
 }
 
-function Contents({ m }: { m: ISReportModel }) {
+function Contents({ m, sections }: { m: ISReportModel; sections: ISSection[] }) {
   return (
     <Sheet>
       <h2 style={{ margin: "6mm 0 4pt", fontSize: "21pt", fontWeight: 800, color: T.navy }}>Contents</h2>
       <div style={{ height: "2.5pt", width: "24mm", background: T.orange, marginBottom: "12pt" }} />
       <ol style={{ listStyle: "none", padding: 0, margin: 0 }}>
-        {IS_SECTIONS.map((s) => (
-          <li key={s.n} style={{ display: "flex", gap: "12pt", alignItems: "baseline", padding: "6pt 0", borderBottom: `1px dotted ${T.line}`, fontSize: "11.5pt" }}>
+        {sections.map((s) => (
+          <li key={s.key} style={{ display: "flex", gap: "12pt", alignItems: "baseline", padding: "6pt 0", borderBottom: `1px dotted ${T.line}`, fontSize: "11.5pt" }}>
             <span style={{ color: T.orange, fontWeight: 800, width: "22pt" }}>{s.n}</span>
             <span style={{ color: T.navy, fontWeight: 600 }}>{s.title}</span>
           </li>
@@ -102,12 +166,12 @@ function Contents({ m }: { m: ISReportModel }) {
   );
 }
 
-function Summary({ m }: { m: ISReportModel }) {
+function Summary({ m, n }: { m: ISReportModel; n: string }) {
   const t = m.totals;
   const r = t.registrations;
   return (
     <Sheet>
-      <Head n="01" title="Summary" lead="Reaching students before the entrance exam" />
+      <Head n={n} title="Summary" lead="Reaching students before the entrance exam" />
       <Tiles
         items={[
           { value: fmt(t.sessions), label: "Information sessions", tone: "accent" },
@@ -130,6 +194,7 @@ function Summary({ m }: { m: ISReportModel }) {
       <GroupTable rows={m.byPresenter} label="Presenter" />
       <H3>By province of the session</H3>
       <GroupTable rows={m.bySessionProvince} label="Province" />
+      <Note title="Comments" text={m.content.texts?.summary_comment ?? ""} />
     </Sheet>
   );
 }
@@ -174,12 +239,12 @@ function GroupTable({ rows, label }: { rows: GroupRow[]; label: string }) {
   );
 }
 
-function Sessions({ m }: { m: ISReportModel }) {
+function Sessions({ m, n }: { m: ISReportModel; n: string }) {
   const s = m.sessions;
   const sum = (k: "registrations" | "girls" | "boys" | "ngo" | "added") => s.reduce((n, r) => n + r[k], 0);
   return (
     <Sheet>
-      <Head n="02" title="Sessions held" lead="Every session of the cycle, in date order" />
+      <Head n={n} title="Sessions held" lead="Every session of the cycle, in date order" />
       {!s.length ? (
         <Empty text="No sessions recorded for this cycle yet." />
       ) : (
@@ -223,15 +288,22 @@ function Sessions({ m }: { m: ISReportModel }) {
           </tbody>
         </table>
       )}
+      {(m.content.photos?.sessions?.length ?? 0) > 0 && (
+        <>
+          <H3>Photos of the sessions</H3>
+          <Photos photos={m.content.photos?.sessions} />
+        </>
+      )}
+      <Note title="Comments" text={m.content.texts?.sessions_comment ?? ""} />
     </Sheet>
   );
 }
 
-function Registrants({ m }: { m: ISReportModel }) {
+function Registrants({ m, n }: { m: ISReportModel; n: string }) {
   const total = m.totals.registrations.total;
   return (
     <Sheet>
-      <Head n="03" title="Who registered" lead="Home province, school grade, age and chosen exam center" />
+      <Head n={n} title="Who registered" lead="Home province, school grade, age and chosen exam center" />
       <H3>Home province</H3>
       <BarsOrEmpty items={m.homeProvinces} total={total} />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10mm" }}>
@@ -246,15 +318,16 @@ function Registrants({ m }: { m: ISReportModel }) {
       </div>
       <H3>Exam center chosen</H3>
       <BarsOrEmpty items={m.examCenters} total={total} color={T.navy} />
+      <Note title="Comments" text={m.content.texts?.registrants_comment ?? ""} />
     </Sheet>
   );
 }
 
-function Schools({ m }: { m: ISReportModel }) {
+function Schools({ m, n }: { m: ISReportModel; n: string }) {
   const t = m.totals;
   return (
     <Sheet>
-      <Head n="04" title="Schools and partner NGOs" lead={`The ${TOP_SCHOOLS} high schools with the most registrations, and NGO referrals`} />
+      <Head n={n} title="Schools and partner NGOs" lead={`The ${TOP_SCHOOLS} high schools with the most registrations, and NGO referrals`} />
       <H3>High schools</H3>
       {!m.schools.length ? (
         <Empty text={NONE} />
@@ -293,6 +366,7 @@ function Schools({ m }: { m: ISReportModel }) {
       ) : (
         <Empty text="No student registered through a partner NGO." />
       )}
+      <Note title="Comments" text={m.content.texts?.schools_comment ?? ""} />
     </Sheet>
   );
 }
