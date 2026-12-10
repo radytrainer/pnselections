@@ -174,7 +174,7 @@ export default function InformationSessionsPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Information sessions</h1>
+          <h1 className="text-2xl font-semibold">Guidance and Information Session</h1>
           <p className="text-sm text-muted-foreground">Share a link or QR code at each session so students register online — no login needed.</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
