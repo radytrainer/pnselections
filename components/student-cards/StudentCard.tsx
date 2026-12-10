@@ -52,7 +52,7 @@ export const CARD_CSS = `
 .sc-qr { flex: 0 0 138px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .sc-qr img, .sc-qr div { width: 132px; height: 132px; border: 1px solid #CFE0EF; border-radius: 10px; background: #fff; padding: 4px; }
 .sc-qr span { font-size: 10px; color: #4A6382; text-align: center; line-height: 1.3; }
-.sc-sign { flex: 1; min-width: 0; border: 1.5px dashed #9DB8D3; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; position: relative; }
+.sc-sign { flex: 1; min-width: 0; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; position: relative; }
 .sc-sign img { position: absolute; left: 10px; right: 10px; top: 24px; bottom: 44px; width: calc(100% - 20px); height: calc(100% - 68px); object-fit: contain; }
 .sc-signer { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .sc-signer span:first-child { font-size: 12px; color: #4A6382; }
@@ -470,7 +470,7 @@ export function CardBack({
             </div>
             <div className="sc-sign">
               <span className="sc-cap" style={{ fontSize: 10, letterSpacing: "0.16em", color: "#6A7F98" }}>
-                SIGNATURE &amp; STAMP
+                SIGNATURE
               </span>
               {signatureUrl && <img src={signatureUrl} alt="" />}
               <div className="sc-signer">
