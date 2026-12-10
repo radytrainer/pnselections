@@ -62,7 +62,7 @@ function Letterhead({ doc }: { doc: FinalistReportDoc }) {
         <img src="/brand/pn-logo.png" alt="Passerelles numériques" style={{ height: "15mm", width: "auto" }} />
         <div className="text-right">
           <p style={{ fontSize: "7.5pt", letterSpacing: ".18em", textTransform: "uppercase", color: BRAND.orange, fontWeight: 700 }}>
-            Scholarship Selection Tracker
+            PN Selection Cambodia
           </p>
           <h1 style={{ margin: 0, fontSize: "20pt", lineHeight: 1.1, fontWeight: 800, color: BRAND.navy }}>Finalists Report</h1>
           <p style={{ fontSize: "9pt", color: BRAND.muted }}>

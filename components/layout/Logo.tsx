@@ -49,7 +49,7 @@ export function Logo({
             tone === "light" ? "text-primary-foreground/80" : "text-muted-foreground",
           )}
         >
-          Scholarship Selection Tracker
+          PN Selection Cambodia
         </p>
       )}
     </div>

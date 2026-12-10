@@ -352,7 +352,7 @@ export async function downloadFinalistWorkbook(
 ) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Scholarship Selection Tracker";
+  wb.creator = "PN Selection Cambodia";
   wb.company = "Passerelles numériques Cambodia";
   wb.title = `${listsOnly ? "Finalists" : "Finalists report"} — ${meta.cycleLabel}`;
   wb.created = meta.generatedAt ?? new Date();

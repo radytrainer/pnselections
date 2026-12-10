@@ -117,7 +117,7 @@ export default function LoginPage() {
 
         <div className="relative z-10 max-w-md space-y-8">
           <h1 className="text-3xl font-semibold tracking-tight">
-            Scholarship Selection Tracker
+            PN Selection Cambodia
           </h1>
           <p className="text-primary-foreground/80">
             One system to recruit, assess, and select scholarship students across
