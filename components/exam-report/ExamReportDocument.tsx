@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { reportPhotoUrl } from "@/services/annualReportService";
 import type { ReportPhoto } from "@/features/exam-report/content";
-import { describeDates, fmt, keyFindings, lines, paragraphs, pct, reportSections, ruleFindings, RULES_HOW_TO_READ, sectionNumber, subjectFindings, SUBJECTS_HOW_TO_READ, summarySentence, type Count, type ExamReportModel, type PlaceRow, type Stat, type SubjectRow } from "@/features/exam-report/model";
+import { bandBelowMinimum, bandPctLabel, bandPointsLabel, describeDates, distributionFinding, DISTRIBUTION_HOW_TO_READ, DISTRIBUTION_LEAD, fmt, keyFindings, lines, paragraphs, pct, placeHowToRead, reportSections, ruleFindings, RULES_HOW_TO_READ, sectionNumber, subjectFindings, SUBJECTS_HOW_TO_READ, summarySentence, type Count, type ExamReportModel, type PlaceRow, type Stat, type SubjectRow } from "@/features/exam-report/model";
 
 /**
  * The Exam Report as A4 pages, used by the editor preview (Written Exams →
@@ -83,6 +83,8 @@ export function ExamReportDocument({ m }: { m: ExamReportModel }) {
         return <Gender m={m} n={n} />;
       case "centers":
         return <Centers m={m} n={n} />;
+      case "provinces":
+        return <Provinces m={m} n={n} />;
       case "top":
         return <Top m={m} n={n} />;
       case "recommendations":
@@ -594,34 +596,73 @@ function Subjects({ m, n }: { m: ExamReportModel; n: string }) {
 
 function Histogram({ s }: { s: SubjectRow }) {
   const peak = Math.max(1, ...s.bands);
-  const thresholdPct = s.threshold !== null && s.max > 0 ? (s.threshold / s.max) * 100 : null;
+  // Where the minimum falls, as a fraction of the maximum (0–1), when it sits inside the chart.
+  const minFrac = s.threshold !== null && s.max > 0 && s.threshold > 0 && s.threshold < s.max ? s.threshold / s.max : null;
+  const minBand = minFrac === null ? 0 : Math.floor(minFrac * 10);
+  const finding = distributionFinding(s);
   return (
     <div className="er-keep" style={{ border: `1px solid ${T.line}`, borderRadius: "5pt", padding: "8pt 10pt", marginBottom: "8pt" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "6pt" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "2pt" }}>
         <div style={{ fontWeight: 700, color: T.navy }}>{s.name}</div>
         <div style={{ fontSize: "8.5pt", color: T.muted }}>
-          {s.stat ? `${fmt(s.stat.n)} candidates · average ${fmt(s.stat.mean)} / ${fmt(s.max)}` : "No scores"}
-          {s.threshold !== null ? ` · minimum ${fmt(s.threshold)}` : ""}
+          {s.stat ? `${fmt(s.stat.n)} candidates · average ${fmt(s.stat.mean)} / ${fmt(s.max)} pts` : "No scores"}
+          {s.threshold !== null ? ` · minimum ${fmt(s.threshold)} pts` : ""}
         </div>
       </div>
+      <div style={{ fontSize: "7pt", color: T.muted, marginBottom: "2pt" }}>Number of candidates</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 1fr)", gap: "3pt", alignItems: "end", height: "28mm", position: "relative" }}>
-        {s.bands.map((v, i) => {
-          const below = thresholdPct !== null && (i + 1) * 10 <= thresholdPct;
-          return (
-            <div key={i} style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", height: "100%" }}>
-              <span style={{ fontSize: "7pt", fontWeight: 700, color: T.ink, marginBottom: "1pt" }}>{v || ""}</span>
-              <div style={{ width: "100%", height: `${(v / peak) * 82}%`, minHeight: v ? "1.5pt" : 0, background: below ? "#FCA5A5" : T.cyan, borderRadius: "2pt 2pt 0 0" }} />
-            </div>
-          );
-        })}
+        {s.bands.map((v, i) => (
+          <div key={i} style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", height: "100%" }}>
+            <span style={{ fontSize: "7pt", fontWeight: 700, color: T.ink, marginBottom: "1pt" }}>{v || ""}</span>
+            <div style={{ width: "100%", height: `${(v / peak) * 82}%`, minHeight: v ? "1.5pt" : 0, background: bandBelowMinimum(s, i) ? "#FCA5A5" : T.cyan, borderRadius: "2pt 2pt 0 0" }} />
+          </div>
+        ))}
+        {minFrac !== null && (
+          <div
+            aria-hidden
+            style={{ position: "absolute", top: 0, bottom: 0, left: `calc((100% - 27pt) * ${minFrac} + ${3 * minBand}pt)`, borderLeft: `1.2pt dashed ${T.red}` }}
+          >
+            <span style={{ position: "absolute", top: 0, left: "3pt", whiteSpace: "nowrap", fontSize: "7pt", fontWeight: 700, color: T.red }}>
+              Minimum {fmt(s.threshold!)} pts
+            </span>
+          </div>
+        )}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 1fr)", gap: "3pt", borderTop: `1px solid ${T.muted}`, paddingTop: "2pt" }}>
         {s.bands.map((_, i) => (
-          <span key={i} style={{ fontSize: "6.5pt", color: T.muted, textAlign: "center" }}>
-            {i * 10}–{i === 9 ? 100 : (i + 1) * 10}%
+          <span key={i} style={{ fontSize: "6.5pt", color: T.muted, textAlign: "center", lineHeight: 1.25 }}>
+            {bandPctLabel(i)}
+            <br />
+            <span style={{ fontSize: "6pt" }}>{bandPointsLabel(s, i)}</span>
           </span>
         ))}
       </div>
+      <div style={{ fontSize: "7pt", color: T.muted, textAlign: "center", marginTop: "2pt" }}>Score band: share of the maximum, with the same range in points underneath</div>
+      {finding && <p style={{ margin: "6pt 0 0", fontSize: "8.5pt", color: T.ink, textAlign: "left" }}>{finding}</p>}
+    </div>
+  );
+}
+
+function HistogramLegend({ withMinimum }: { withMinimum: boolean }) {
+  const swatch = (bg: string) => <span style={{ display: "inline-block", width: "8pt", height: "8pt", background: bg, borderRadius: "1.5pt", verticalAlign: "-1pt", marginRight: "3pt" }} />;
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "12pt", fontSize: "8pt", color: T.muted, margin: "0 0 8pt" }}>
+      <span>
+        {swatch(T.cyan)}
+        {withMinimum ? "Band reaches the minimum (fully or partly)" : "Candidates in the band"}
+      </span>
+      {withMinimum && (
+        <>
+          <span>
+            {swatch("#FCA5A5")}
+            Band entirely below the minimum
+          </span>
+          <span>
+            <span style={{ display: "inline-block", width: "12pt", borderTop: `1.2pt dashed ${T.red}`, verticalAlign: "3pt", marginRight: "3pt" }} />
+            Minimum score to pass
+          </span>
+        </>
+      )}
     </div>
   );
 }
@@ -630,8 +671,18 @@ function Distribution({ m, n }: { m: ExamReportModel; n: string }) {
   const rows = m.subjects.filter((s) => s.stat);
   return (
     <Sheet>
-      <Head n={n} title="Score distribution" lead="How many candidates scored in each 10% band of the maximum. Red bars are entirely below the minimum required." />
-      {rows.length ? rows.map((s) => <Histogram key={s.key} s={s} />) : <Empty />}
+      <Head n={n} title="Score distribution" lead={DISTRIBUTION_LEAD} />
+      {rows.length ? (
+        <>
+          <Explain title="How to read these charts" items={DISTRIBUTION_HOW_TO_READ} tone="muted" />
+          <HistogramLegend withMinimum={rows.some((s) => s.threshold !== null)} />
+          {rows.map((s) => (
+            <Histogram key={s.key} s={s} />
+          ))}
+        </>
+      ) : (
+        <Empty />
+      )}
     </Sheet>
   );
 }
@@ -690,55 +741,82 @@ function Gender({ m, n }: { m: ExamReportModel; n: string }) {
   );
 }
 
-function PlaceTable({ rows, label, withProvince }: { rows: PlaceRow[]; label: string; withProvince?: boolean }) {
+function PlaceTable({ m, rows, label, withProvince }: { m: ExamReportModel; rows: PlaceRow[]; label: string; withProvince?: boolean }) {
   if (!rows.length) return <Empty />;
-  const sat = rows.reduce((s, r) => s + r.sat, 0);
-  const passed = rows.reduce((s, r) => s + r.passed, 0);
+  const score = (v: number | null) => (v === null ? "—" : `${fmt(v)}%`);
+  const cells = (r: PlaceRow) => (
+    <>
+      <td className="num">{fmt(r.sat)}</td>
+      <td className="num">{fmt(r.passed)}</td>
+      <td className="num">{r.sat ? `${pct(r.passed, r.sat)}%` : "—"}</td>
+      <td className="num">{score(r.avg)}</td>
+      <td className="num">{score(r.min)}</td>
+      <td className="num">{score(r.max)}</td>
+      {r.rulePassed.map((v, i) => (
+        <td key={i} className="num">
+          {fmt(v)}
+          {r.sat > 0 && <div style={{ fontSize: "7pt", color: T.muted, fontWeight: 400 }}>{pct(v, r.sat)}%</div>}
+        </td>
+      ))}
+    </>
+  );
   return (
-    <table className="er-table">
+    <table className="er-table" style={{ fontSize: "8.5pt" }}>
       <thead>
         <tr>
           <th>{label}</th>
-          {withProvince && <th>Province</th>}
-          <th className="num">Sat</th>
+          <th className="num">Candidates</th>
           <th className="num">Passed</th>
           <th className="num">Pass rate</th>
-          <th className="num">Average score</th>
+          <th className="num">Average</th>
+          <th className="num">Lowest</th>
+          <th className="num">Highest</th>
+          {m.placeRules.map((r) => (
+            <th key={r} className="num">
+              Met {r}
+            </th>
+          ))}
         </tr>
       </thead>
       <tbody>
         {rows.map((r) => (
           <tr key={`${r.name}-${r.province ?? ""}`}>
-            <td style={{ fontWeight: 600 }}>{r.name}</td>
-            {withProvince && <td>{r.province ?? "—"}</td>}
-            <td className="num">{fmt(r.sat)}</td>
-            <td className="num">{fmt(r.passed)}</td>
-            <td className="num">{pct(r.passed, r.sat)}%</td>
-            <td className="num">{r.avgPct === null ? "—" : `${fmt(r.avgPct)}%`}</td>
+            <td style={{ fontWeight: 600 }}>
+              {r.name}
+              {withProvince && r.province && <div style={{ fontSize: "7pt", color: T.muted, fontWeight: 400 }}>{r.province}</div>}
+            </td>
+            {cells(r)}
           </tr>
         ))}
         <tr className="er-total">
           <td>Total</td>
-          {withProvince && <td />}
-          <td className="num">{fmt(sat)}</td>
-          <td className="num">{fmt(passed)}</td>
-          <td className="num">{pct(passed, sat)}%</td>
-          <td />
+          {cells(m.placeTotal)}
         </tr>
       </tbody>
     </table>
   );
 }
 
+const PLACE_LEAD = (m: ExamReportModel) => `Scores are the total of all papers, as a share of the maximum (${fmt(m.totalMax)} points).`;
+
 function Centers({ m, n }: { m: ExamReportModel; n: string }) {
   return (
     <Sheet>
-      <Head n={n} title="Results by exam center and province" lead="Average score = all papers together, as a share of the maximum." />
-      <H3>Exam centers</H3>
-      <PlaceTable rows={m.centers} label="Exam center" withProvince />
-      <H3>Provinces (where candidates come from)</H3>
-      <PlaceTable rows={m.provinces} label="Province" />
+      <Head n={n} title="Results by exam center" lead={`Where candidates sat the exam. ${PLACE_LEAD(m)}`} />
+      <PlaceTable m={m} rows={m.centers} label="Exam center" withProvince />
+      <Explain title="How to read this table" items={placeHowToRead(m)} tone="muted" />
       <Note title="Comments" text={m.content.texts?.centers_comment ?? ""} />
+    </Sheet>
+  );
+}
+
+function Provinces({ m, n }: { m: ExamReportModel; n: string }) {
+  return (
+    <Sheet>
+      <Head n={n} title="Results by province" lead={`Where candidates come from. ${PLACE_LEAD(m)}`} />
+      <PlaceTable m={m} rows={m.provinces} label="Province" />
+      <Explain title="How to read this table" items={placeHowToRead(m)} tone="muted" />
+      <Note title="Comments" text={m.content.texts?.provinces_comment ?? ""} />
     </Sheet>
   );
 }

@@ -51,7 +51,19 @@ export type RuleRow = {
   failedOnly: number;
 };
 
-export type PlaceRow = { name: string; province?: string | null; sat: number; passed: number; avgPct: number | null };
+export type PlaceRow = {
+  name: string;
+  province?: string | null;
+  /** Candidates who sat (excluded candidates left out). */
+  sat: number;
+  passed: number;
+  /** Total score across all papers, as a % of the maximum. */
+  avg: number | null;
+  min: number | null;
+  max: number | null;
+  /** Candidates meeting each pass rule, in the order of `placeRules`. */
+  rulePassed: number[];
+};
 
 export type TopRow = {
   rank: number;
@@ -88,6 +100,12 @@ export type ExamReportModel = {
   subjects: SubjectRow[];
   centers: PlaceRow[];
   provinces: PlaceRow[];
+  /** All candidates who sat — the Total row of the center and province tables. */
+  placeTotal: PlaceRow;
+  /** Column names for `PlaceRow.rulePassed`, e.g. "English", "Mathematics or Logic". */
+  placeRules: string[];
+  /** Points available across all papers. */
+  totalMax: number;
   top: TopRow[];
   dates: { first: string; last: string } | null;
   content: ExamReportContent;
@@ -257,13 +275,19 @@ export function buildExamReportModel(data: ExamData, content: ExamReportContent)
     candidateDetails(r.candidate).province?.trim() ||
     (r.candidate.center_id ? centerById.get(r.candidate.center_id)?.province_name : null) ||
     "Not recorded";
-  const place = (name: string, list: CandidateResult[], province?: string | null): PlaceRow => ({
-    name,
-    province,
-    sat: list.length,
-    passed: list.filter((r) => r.passed).length,
-    avgPct: list.length ? round(list.reduce((s, r) => s + overallPct(r), 0) / list.length) : null,
-  });
+  const place = (name: string, list: CandidateResult[], province?: string | null): PlaceRow => {
+    const pts = list.map(overallPct);
+    return {
+      name,
+      province,
+      sat: list.length,
+      passed: list.filter((r) => r.passed).length,
+      avg: pts.length ? round(pts.reduce((a, b) => a + b, 0) / pts.length) : null,
+      min: pts.length ? round(Math.min(...pts)) : null,
+      max: pts.length ? round(Math.max(...pts)) : null,
+      rulePassed: groups.map((_, gi) => list.filter((r) => !failedGroups(r).includes(gi)).length),
+    };
+  };
   const byKey = (key: (r: CandidateResult) => string) => {
     const m = new Map<string, CandidateResult[]>();
     for (const r of counted) m.set(key(r), [...(m.get(key(r)) ?? []), r]);
@@ -333,6 +357,9 @@ export function buildExamReportModel(data: ExamData, content: ExamReportContent)
     subjects,
     centers,
     provinces,
+    placeTotal: place("Total", counted),
+    placeRules: groups.map((g) => groupTarget(data, g)),
+    totalMax: round(totalMax),
     top,
     dates,
     content,
@@ -438,6 +465,54 @@ export function subjectFindings(m: ExamReportModel): string[] {
   });
 }
 
+/** Band i as a share of the maximum, e.g. "30–40%". */
+export const bandPctLabel = (i: number) => `${i * 10}–${i === 9 ? 100 : (i + 1) * 10}%`;
+/** Band i in points, e.g. "18–24 pts" for a 60-point subject. */
+export const bandPointsLabel = (s: SubjectRow, i: number) => `${fmt((s.max * i) / 10)}–${fmt((s.max * (i + 1)) / 10)} pts`;
+/** Whether band i lies entirely below the minimum (drawn red). */
+export const bandBelowMinimum = (s: SubjectRow, i: number) => s.threshold !== null && s.max > 0 && ((i + 1) * s.max) / 10 <= s.threshold + 1e-9;
+
+/** One plain-language sentence under each histogram. */
+export function distributionFinding(s: SubjectRow): string {
+  const st = s.stat;
+  if (!st || !st.n) return "";
+  const used = s.bands.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+  const top = s.bands.indexOf(Math.max(...s.bands));
+  const lo = used[0];
+  const hi = used[used.length - 1];
+  let text = `The largest group, ${fmt(s.bands[top])} of ${fmt(st.n)} candidates (${pct(s.bands[top], st.n)}%), scored ${bandPctLabel(top)} of the maximum (${bandPointsLabel(s, top)}).`;
+  if (lo === hi) text += " Every candidate scored in that band.";
+  else {
+    text += ` Scores spread from the ${bandPctLabel(lo)} band to the ${bandPctLabel(hi)} band`;
+    text += hi === 9 ? "." : `; no one reached ${(hi + 1) * 10}% (${fmt((s.max * (hi + 1)) / 10)} pts).`;
+  }
+  if (s.threshold !== null && s.below !== null) {
+    text += ` ${fmt(s.below)} candidates (${pct(s.below, st.n)}%) scored below the minimum of ${fmt(s.threshold)} pts.`;
+  }
+  return text;
+}
+
+export const DISTRIBUTION_LEAD = "How the scores in each subject are spread out: how many candidates scored low, in the middle or high, and how many fell short of the minimum.";
+
+export const DISTRIBUTION_HOW_TO_READ = [
+  "Each chart covers one subject. The scores are split into 10 equal bands from 0% to 100% of the maximum points; under each band you see its percentage range and the same range in points.",
+  "The number on top of a bar is how many candidates scored in that band. A taller bar means more candidates.",
+  "Bars to the right mean higher scores. If most bars are on the right the subject went well; if they sit on the left, most candidates found it hard.",
+  "The dashed red line marks the minimum score needed to pass. Red bars are completely below it: every candidate in them failed this subject. A blue bar that the line cuts through holds some candidates below and some above the minimum.",
+  "Each band includes its lower end and stops just before its upper end (for example 30–40% means 30% up to, but not including, 40%). Only the last band includes the full score.",
+];
+
+/** Explanation under the center and province tables. */
+export function placeHowToRead(m: ExamReportModel): string[] {
+  return [
+    "Candidates: how many sat the exam (excluded candidates left out). Passed and Pass rate: how many met every pass rule.",
+    `Average, Lowest and Highest: total score across all papers as a share of the maximum (${fmt(m.totalMax)} points). For example, 50% means ${fmt(m.totalMax / 2)} points.`,
+    ...(m.placeRules.length
+      ? [`${m.placeRules.map((r) => `“Met ${r}”`).join(", ").replace(/, ([^,]*)$/, " and $1")}: candidates who reached the minimum for that rule, with the share of candidates underneath. A candidate must meet every rule to pass.`]
+      : []),
+  ];
+}
+
 export const SUBJECTS_HOW_TO_READ = [
   "Max: the points available. Minimum: the score needed to pass (shown when a pass rule applies).",
   "Average: the mean score, with its share of the maximum underneath. Median: the middle score, half the candidates scored this or less.",
@@ -466,7 +541,8 @@ export function reportSections(m: ExamReportModel): ReportSection[] {
     show("subjects") ? { key: "subjects", title: "Subject performance" } : null,
     show("distribution") ? { key: "distribution", title: "Score distribution" } : null,
     show("gender") ? { key: "gender", title: "Results by gender" } : null,
-    show("centers") ? { key: "centers", title: "Results by exam center and province" } : null,
+    show("centers") ? { key: "centers", title: "Results by exam center" } : null,
+    show("provinces") ? { key: "provinces", title: "Results by province" } : null,
     show("top") && m.top.length ? { key: "top", title: "Top scorers" } : null,
     ...(m.content.custom ?? [])
       .filter((c) => c.title.trim() || c.text.trim() || c.photos?.length)

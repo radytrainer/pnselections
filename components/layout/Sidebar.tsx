@@ -75,7 +75,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/students",
-    label: "Students",
+    label: "Students & MI",
     icon: GraduationCap,
     roles: [
       "super_admin",

@@ -16,7 +16,8 @@ export const SECTIONS = [
   { key: "subjects", label: "Subject performance" },
   { key: "distribution", label: "Score distribution" },
   { key: "gender", label: "Results by gender" },
-  { key: "centers", label: "Results by exam center and province" },
+  { key: "centers", label: "Results by exam center" },
+  { key: "provinces", label: "Results by province" },
   { key: "top", label: "Top scorers (shows names)" },
 ] as const;
 export type SectionKey = (typeof SECTIONS)[number]["key"];
@@ -44,7 +45,8 @@ export const TEXTS = {
     label: "Score analysis",
     hint: "Strongest and weakest subject, how spread out the scores are, questions that need review…",
   },
-  centers_comment: { section: "centers", label: "Comments on centers and provinces", hint: "Differences between centers or provinces and possible reasons." },
+  centers_comment: { section: "centers", label: "Comments on exam centers", hint: "Differences between exam centers and possible reasons." },
+  provinces_comment: { section: "provinces", label: "Comments on provinces", hint: "Differences between provinces and possible reasons." },
   recommendations: {
     section: "recommendations",
     label: "Recommendations (one per line)",

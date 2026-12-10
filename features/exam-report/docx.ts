@@ -8,11 +8,18 @@ import { fetchReportImage, type ReportImage } from "@/app/report/students/[stude
 import { reportPhotoUrl } from "@/services/annualReportService";
 import type { ReportPhoto } from "./content";
 import {
+  bandBelowMinimum,
+  bandPctLabel,
+  bandPointsLabel,
   describeDates,
+  distributionFinding,
+  DISTRIBUTION_HOW_TO_READ,
+  DISTRIBUTION_LEAD,
   fmt,
   lines,
   paragraphs,
   pct,
+  placeHowToRead,
   reportSections,
   sectionNumber,
   keyFindings,
@@ -91,26 +98,31 @@ export async function barChart(items: { label: string; value: number }[], color:
   return toPng(c, W, H);
 }
 
-/** 10 vertical bars (10%-of-max bands); bands fully below the minimum in light red. */
+/**
+ * 10 vertical bars (10%-of-max bands) with % and point labels; bands fully below
+ * the minimum in light red, and a dashed red line at the minimum.
+ */
 async function histogram(s: SubjectRow): Promise<Png | null> {
   if (typeof document === "undefined") return null;
   const W = 620;
-  const H = 190;
+  const H = 232;
   const cv = canvas(W, H);
   if (!cv) return null;
   const { c, ctx } = cv;
-  const top = 18;
-  const base = H - 24;
+  const top = 34;
+  const base = H - 52;
   const gap = 6;
   const colW = (W - gap * 9) / 10;
   const peak = Math.max(1, ...s.bands);
-  const thresholdPct = s.threshold !== null && s.max > 0 ? (s.threshold / s.max) * 100 : null;
+  ctx.textAlign = "left";
+  ctx.fillStyle = `#${MUTED}`;
+  ctx.font = "10px Calibri, Arial, sans-serif";
+  ctx.fillText("Number of candidates", 0, 10);
   ctx.textAlign = "center";
   s.bands.forEach((v, i) => {
     const x = i * (colW + gap);
     const h = ((base - top) * v) / peak;
-    const below = thresholdPct !== null && (i + 1) * 10 <= thresholdPct;
-    ctx.fillStyle = below ? "#FCA5A5" : `#${CYAN}`;
+    ctx.fillStyle = bandBelowMinimum(s, i) ? "#FCA5A5" : `#${CYAN}`;
     if (v) {
       ctx.beginPath();
       ctx.roundRect(x, base - h, colW, Math.max(1.5, h), [3, 3, 0, 0]);
@@ -121,13 +133,36 @@ async function histogram(s: SubjectRow): Promise<Png | null> {
     }
     ctx.fillStyle = `#${MUTED}`;
     ctx.font = "10px Calibri, Arial, sans-serif";
-    ctx.fillText(`${i * 10}–${i === 9 ? 100 : (i + 1) * 10}%`, x + colW / 2, H - 8);
+    ctx.fillText(bandPctLabel(i), x + colW / 2, base + 14);
+    ctx.font = "9px Calibri, Arial, sans-serif";
+    ctx.fillText(bandPointsLabel(s, i), x + colW / 2, base + 26);
   });
   ctx.strokeStyle = `#${MUTED}`;
   ctx.beginPath();
   ctx.moveTo(0, base + 0.5);
   ctx.lineTo(W, base + 0.5);
   ctx.stroke();
+  ctx.fillStyle = `#${MUTED}`;
+  ctx.font = "10px Calibri, Arial, sans-serif";
+  ctx.fillText("Score band: share of the maximum, with the same range in points underneath", W / 2, H - 6);
+  if (s.threshold !== null && s.max > 0 && s.threshold > 0 && s.threshold < s.max) {
+    const f = s.threshold / s.max;
+    const x = Math.round((W - gap * 9) * f + gap * Math.floor(f * 10)) + 0.5;
+    ctx.strokeStyle = `#${RED}`;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, top - 14);
+    ctx.lineTo(x, base);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = `#${RED}`;
+    ctx.font = "bold 10px Calibri, Arial, sans-serif";
+    const label = `Minimum ${fmt(s.threshold)} pts`;
+    const right = x + 4 + ctx.measureText(label).width <= W;
+    ctx.textAlign = right ? "left" : "right";
+    ctx.fillText(label, right ? x + 4 : x - 4, top - 6);
+  }
   return toPng(c, W, H);
 }
 
@@ -330,22 +365,26 @@ export async function downloadExamReportDocx(m: ExamReportModel) {
   const stat = (s: Stat | null, k: keyof Stat) => (s ? fmt(s[k]) : "—");
   const placeTable = (rows: PlaceRow[], label: string, withProvince: boolean): Block[] => {
     if (!rows.length) return [empty()];
-    const sat = rows.reduce((s, r) => s + r.sat, 0);
-    const passed = rows.reduce((s, r) => s + r.passed, 0);
+    const score = (v: number | null) => (v === null ? "—" : `${fmt(v)}%`);
+    const cells = (r: PlaceRow) => [
+      fmt(r.sat),
+      fmt(r.passed),
+      r.sat ? `${pct(r.passed, r.sat)}%` : "—",
+      score(r.avg),
+      score(r.min),
+      score(r.max),
+      ...r.rulePassed.map((v) => (r.sat ? `${fmt(v)} (${pct(v, r.sat)}%)` : fmt(v))),
+    ];
+    const ruleCols = m.placeRules.length;
+    const ruleW = ruleCols ? Math.min(14, Math.floor(28 / ruleCols)) : 0;
+    const firstW = 100 - 6 * 8 - ruleW * ruleCols;
     return table(
-      [label, ...(withProvince ? ["Province"] : []), "Sat", "Passed", "Pass rate", "Average score"],
-      rows.map((r) => [
-        { text: r.name, bold: true },
-        ...(withProvince ? [r.province ?? "—"] : []),
-        fmt(r.sat),
-        fmt(r.passed),
-        `${pct(r.passed, r.sat)}%`,
-        r.avgPct === null ? "—" : `${fmt(r.avgPct)}%`,
-      ]),
+      [label, "Candidates", "Passed", "Pass rate", "Average", "Lowest", "Highest", ...m.placeRules.map((r) => `Met ${r}`)],
+      rows.map((r) => [{ text: withProvince && r.province ? `${r.name} (${r.province})` : r.name, bold: true }, ...cells(r)]),
       {
-        foot: ["Total", ...(withProvince ? [""] : []), fmt(sat), fmt(passed), `${pct(passed, sat)}%`, ""],
-        numeric: withProvince ? [2, 3, 4, 5] : [1, 2, 3, 4],
-        widths: withProvince ? [32, 18, 11, 11, 12, 16] : [40, 14, 14, 14, 18],
+        foot: ["Total", ...cells(m.placeTotal)],
+        numeric: Array.from({ length: 6 + ruleCols }, (_, i) => i + 1),
+        widths: [firstW, ...Array(6).fill(8), ...Array(ruleCols).fill(ruleW)],
       },
     );
   };
@@ -462,19 +501,22 @@ export async function downloadExamReportDocx(m: ExamReportModel) {
         ];
       case "distribution": {
         const rows = m.subjects.filter((s) => s.stat);
-        const out: Block[] = [...chapter(n, title, "How many candidates scored in each 10% band of the maximum. Red bars are entirely below the minimum required.")];
+        const out: Block[] = [...chapter(n, title, DISTRIBUTION_LEAD)];
         if (!rows.length) return [...out, empty()];
+        out.push(...explain("How to read these charts", DISTRIBUTION_HOW_TO_READ, { color: MUTED, fill: "F8FAFC" }));
         for (const s of rows) {
           out.push(
             p(
               [
                 t(s.name, { bold: true, color: NAVY, size: 22 }),
-                t(`   ${fmt(s.stat!.n)} candidates · average ${fmt(s.stat!.mean)} / ${fmt(s.max)}${s.threshold !== null ? ` · minimum ${fmt(s.threshold)}` : ""}`, { color: MUTED, size: 17 }),
+                t(`   ${fmt(s.stat!.n)} candidates · average ${fmt(s.stat!.mean)} / ${fmt(s.max)} pts${s.threshold !== null ? ` · minimum ${fmt(s.threshold)} pts` : ""}`, { color: MUTED, size: 17 }),
               ],
               { before: 120, after: 60 },
             ),
-            ...(await chart(histogram(s), 190)),
+            ...(await chart(histogram(s), 232)),
           );
+          const finding = distributionFinding(s);
+          if (finding) out.push(p([t(finding, { size: 18 })], { after: 160 }));
         }
         return out;
       }
@@ -513,12 +555,17 @@ export async function downloadExamReportDocx(m: ExamReportModel) {
       }
       case "centers":
         return [
-          ...chapter(n, title, "Average score = all papers together, as a share of the maximum."),
-          h3("Exam centers"),
+          ...chapter(n, title, `Where candidates sat the exam. Scores are the total of all papers, as a share of the maximum (${fmt(m.totalMax)} points).`),
           ...placeTable(m.centers, "Exam center", true),
-          h3("Provinces (where candidates come from)"),
-          ...placeTable(m.provinces, "Province", false),
+          ...explain("How to read this table", placeHowToRead(m), { color: MUTED, fill: "F8FAFC" }),
           ...note("Comments", texts.centers_comment),
+        ];
+      case "provinces":
+        return [
+          ...chapter(n, title, `Where candidates come from. Scores are the total of all papers, as a share of the maximum (${fmt(m.totalMax)} points).`),
+          ...placeTable(m.provinces, "Province", false),
+          ...explain("How to read this table", placeHowToRead(m), { color: MUTED, fill: "F8FAFC" }),
+          ...note("Comments", texts.provinces_comment),
         ];
       case "top": {
         const papers = m.top[0]?.scores.map((s) => s.paper) ?? [];

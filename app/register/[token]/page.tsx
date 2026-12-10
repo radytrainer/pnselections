@@ -77,7 +77,7 @@ function Shell({ children }: { children: ReactNode }) {
     <main className="min-h-dvh bg-muted/40 px-4 py-6 sm:py-10">
       <div className="mx-auto w-full max-w-lg space-y-4">
         <div className="flex justify-center">
-          <Logo />
+          <Logo product="Exam Register Form" />
         </div>
         {children}
         <p className="text-center text-xs text-muted-foreground">Passerelles Numériques Cambodia · Scholarship selection</p>
@@ -247,7 +247,7 @@ export default function RegisterPage() {
     <Shell>
       <div className="rounded-xl border bg-card shadow-sm">
         <div className="border-b p-5">
-          <p className="text-xs font-medium tracking-wide text-primary uppercase">Information session · ការផ្សព្វផ្សាយ</p>
+          <p className="text-xs font-medium tracking-wide text-primary uppercase">Career Guidance and Information Session · ការផ្សព្វផ្សាយ</p>
           <h1 className="mt-1 text-xl font-semibold">{s.name}</h1>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
             {s.date && (

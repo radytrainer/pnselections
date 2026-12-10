@@ -24,11 +24,14 @@ export function Logo({
   className,
   tone = "dark",
   showProduct = true,
+  product = "PN Selection Cambodia",
   logoClassName,
 }: {
   className?: string;
   tone?: "dark" | "light";
   showProduct?: boolean;
+  /** Text under the logo (defaults to the product name). */
+  product?: string;
   logoClassName?: string;
 }) {
   return (
@@ -49,7 +52,7 @@ export function Logo({
             tone === "light" ? "text-primary-foreground/80" : "text-muted-foreground",
           )}
         >
-          PN Selection Cambodia
+          {product}
         </p>
       )}
     </div>

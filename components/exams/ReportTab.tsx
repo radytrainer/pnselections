@@ -195,6 +195,7 @@ export function ReportTab({ data }: { data: ExamData }) {
             <TextField k="rules_comment" content={content} update={update} />
             <TextField k="subjects_comment" content={content} update={update} />
             <TextField k="centers_comment" content={content} update={update} />
+            <TextField k="provinces_comment" content={content} update={update} />
           </Group>
 
           <Group title="Your own sections">
