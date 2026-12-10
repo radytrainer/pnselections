@@ -34,6 +34,8 @@ import type { CardColor } from "@/lib/cardColors";
 import { StudentDetailDrawer } from "@/components/dashboard/StudentDetailDrawer";
 import { DashboardExamCard } from "@/components/exams/DashboardExamCard";
 import { DashboardISCard } from "@/components/dashboard/DashboardISCard";
+import { DashboardInterviewCard } from "@/components/dashboard/DashboardInterviewCard";
+import { DashboardHomeVisitCard } from "@/components/dashboard/DashboardHomeVisitCard";
 
 // Charts (recharts, ~120 KB) load in parallel with the dashboard data instead
 // of blocking the first paint; they only render once that data arrives anyway.
@@ -384,9 +386,11 @@ export default function DashboardPage() {
         </CardContent>
       </Card>
 
-      {/* Selection stages in process order: information sessions, then the written exam */}
+      {/* Selection stages in process order: information sessions, written exam, interview, home visit */}
       {online && <DashboardISCard cycleId={cycleId} cycles={cycles} />}
       {online && <DashboardExamCard cycleId={cycleId} cycles={cycles} />}
+      {online && <DashboardInterviewCard cycleId={cycleId} cycles={cycles} />}
+      {online && <DashboardHomeVisitCard cycleId={cycleId} cycles={cycles} />}
 
       {/* Trends + field work */}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">

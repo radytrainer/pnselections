@@ -1,4 +1,5 @@
 import { api } from "@/lib/api/client";
+import type { StageResults } from "@/features/dashboard/stageStats";
 
 export type DashboardStudent = {
   id: string;
@@ -84,4 +85,18 @@ export async function getVisitorStats(cycleId?: string): Promise<VisitorStat[]> 
   return Array.from(studentsByVisitor.entries())
     .map(([visitorName, students]) => ({ visitorName, studentCount: students.size }))
     .sort((a, b) => b.studentCount - a.studentCount);
+}
+
+/**
+ * Motivation Interview + Home Visit rows for every cycle (one request shared
+ * by both dashboard cards; kept for a minute so the two don't fetch twice).
+ */
+let stageCache: { at: number; promise: Promise<StageResults> } | null = null;
+export function getStageResults(): Promise<StageResults> {
+  if (!stageCache || Date.now() - stageCache.at > 60_000) {
+    const promise = api.get<StageResults>("/api/v1/dashboard/stage-results");
+    stageCache = { at: Date.now(), promise };
+    promise.catch(() => (stageCache = null));
+  }
+  return stageCache.promise;
 }

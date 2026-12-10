@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { asUser } from "../auth";
+import { forbidden } from "../errors";
 import { Params, qs, toOne } from "./util";
 
 /**
@@ -42,6 +43,41 @@ reportsRouter.get("/dashboard/visitor-stats", async (req, res) => {
     ),
   );
   res.json(rows);
+});
+
+/**
+ * Motivation Interview and Home Visit figures for the dashboard: one row per
+ * student (every cycle, so generations can be compared) with the latest
+ * interview and the latest home visit, plus the interview attendance the
+ * selection team enters on Selection Process (interview_result_stats). The
+ * browser builds the figures (features/dashboard/stageStats.ts). RLS applies:
+ * a role that can't read interviews or home visits gets those columns empty.
+ */
+const STAGE_ROLES = ["super_admin", "program_manager", "selection_team"];
+reportsRouter.get("/dashboard/stage-results", async (req, res) => {
+  if (!STAGE_ROLES.includes(req.user?.role ?? "")) throw forbidden();
+  const result = await asUser(req, async (db) => {
+    const students = await db.rows(
+      `select s.id, s.cycle_id, s.gender, s.status, s.elimination_reason,
+              p.name_en as province, ic.name as interview_center,
+              i.recommendation as interview, i.interview_date,
+              sa.id is not null as visited, sa.visit_date, sa.final_score, sa.manual_failed, sa.category,
+              coalesce(nullif(trim(sa.visitor_name), ''), u.full_name, u.email) as visitor
+         from students s
+         left join provinces p on p.id = s.province_id
+         left join interview_centers ic on ic.id = s.interview_center_id
+         left join lateral (select recommendation, interview_date from interviews
+                             where student_id = s.id order by updated_at desc limit 1) i on true
+         left join lateral (select id, visit_date, final_score, manual_failed, category, visitor_name, visitor_id
+                              from social_assessments where student_id = s.id
+                             order by visit_number desc limit 1) sa on true
+         left join users u on u.id = sa.visitor_id
+        where s.deleted_at is null`,
+    );
+    const interviewAttendance = await db.rows("select cycle_id, attended, absent from interview_result_stats");
+    return { students, interviewAttendance };
+  });
+  res.json(result);
 });
 
 reportsRouter.get("/map/province-stats", async (req, res) => {
