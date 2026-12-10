@@ -28,9 +28,10 @@ const uuid = z.string().uuid();
 
 const sessionFields = {
   name: z.string().trim().min(1).max(160),
-  venue: z.string().trim().max(200).nullish(),
-  provinceId: uuid.nullish(),
-  sessionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  // Required on create; on update they may be omitted but not cleared.
+  venue: z.string().trim().min(1, "Enter the venue or school").max(200),
+  provinceId: uuid,
+  sessionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the session date"),
   notes: z.string().trim().max(1000).nullish(),
   defaultExamCenterId: uuid.nullish(),
   regOpen: z.boolean().optional(),

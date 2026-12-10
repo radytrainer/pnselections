@@ -53,6 +53,9 @@ export function SessionDialog({
 
   async function save() {
     if (!name.trim()) return setError("Give the session a name");
+    if (!date) return setError("Choose the session date");
+    if (!provinceId) return setError("Choose the province");
+    if (!venue.trim()) return setError("Enter the venue or school");
     if (!presenterType) return setError("Choose who gave the session: PNC Staff, Partners or Alumni");
     if (!telegramOk) return setError("Use a Telegram link like https://t.me/+AbCdEf or https://t.me/groupname");
     setSaving(true);
@@ -94,13 +97,13 @@ export function SessionDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label htmlFor="is-date" className="text-sm font-medium">
-                Date
+                Date <span className="text-rose-600">*</span>
               </label>
               <Input id="is-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium" id="is-province-label">
-                Province
+                Province <span className="text-rose-600">*</span>
               </label>
               <Select value={provinceId || NONE} onValueChange={(v) => setProvinceId(!v || v === NONE ? "" : v)}>
                 <SelectTrigger className="w-full" aria-labelledby="is-province-label">
@@ -119,7 +122,7 @@ export function SessionDialog({
           </div>
           <div className="space-y-1.5">
             <label htmlFor="is-venue" className="text-sm font-medium">
-              Venue / school
+              Venue / school <span className="text-rose-600">*</span>
             </label>
             <Input id="is-venue" placeholder="Where the session takes place" value={venue} onChange={(e) => setVenue(e.target.value)} maxLength={200} />
           </div>
