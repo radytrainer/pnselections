@@ -10,6 +10,7 @@ export const DEFAULT_BACK_TEXT =
   "Passerelles numériques is a French non-profit organisation, created in 2005, which enables the most underprivileged young people to access higher education and skilled employment in the promising sector of Information Technology.";
 
 export const CARD_TEMPLATES = [
+  { id: "original", name: "PN Original", hint: "Our usual card: white, round photo, circuit lines" },
   { id: "circuit", name: "Circuit", hint: "Navy header with circuit lines, round photo" },
   { id: "classic", name: "Classic", hint: "White top, navy band, passport-style photo" },
   { id: "hex", name: "Hex Tech", hint: "Hexagon photo, dot grid, terminal-style ID" },
@@ -24,7 +25,54 @@ export function isCardTemplate(v: unknown): v is CardTemplate {
   return CARD_TEMPLATES.some((t) => t.id === v);
 }
 
+export type CardSizeId = "badge" | "cr80" | "custom";
+
+export type CardSize = { id: CardSizeId; name: string; w: number; h: number; landscape: boolean; cols: number; rows: number };
+
+/**
+ * Card sizes in millimetres, with how they sit on an A4 sheet. "badge" fits a
+ * standard 3 × 4 inch vertical badge holder; "cr80" is the bank-card size;
+ * "custom" takes the width and height staff enter.
+ */
+export const CARD_SIZES: CardSize[] = [
+  { id: "badge", name: "Badge holder (3 × 4 in)", w: 76, h: 102, landscape: false, cols: 2, rows: 2 },
+  { id: "cr80", name: "ID card (54 × 85.6 mm)", w: 54, h: 85.6, landscape: true, cols: 4, rows: 2 },
+  { id: "custom", name: "Custom size", w: 74, h: 93, landscape: false, cols: 2, rows: 2 },
+];
+
+export const CUSTOM_LIMITS = { min: 40, maxW: 130, maxH: 180 };
+
+/** Best fit on A4 (8 mm margins, 6 mm gaps): the orientation that holds more cards. */
+function layoutFor(w: number, h: number) {
+  const fit = (pw: number, ph: number) => ({
+    cols: Math.max(1, Math.floor((pw - 16 + 6) / (w + 6))),
+    rows: Math.max(1, Math.floor((ph - 16 + 6) / (h + 6))),
+  });
+  const land = fit(297, 210);
+  const port = fit(210, 297);
+  return land.cols * land.rows > port.cols * port.rows ? { landscape: true, ...land } : { landscape: false, ...port };
+}
+
+function clampMm(v: unknown, fallback: number, max: number) {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(CUSTOM_LIMITS.min, Math.round(n * 10) / 10)) : fallback;
+}
+
+/** The size to print with, from the saved settings. */
+export function resolveSize(s: { size?: unknown; customW?: unknown; customH?: unknown }): CardSize {
+  const preset = CARD_SIZES.find((z) => z.id === s.size) ?? CARD_SIZES[0]!;
+  if (preset.id !== "custom") return preset;
+  const w = clampMm(s.customW, preset.w, CUSTOM_LIMITS.maxW);
+  const h = clampMm(s.customH, preset.h, CUSTOM_LIMITS.maxH);
+  return { ...preset, w, h, ...layoutFor(w, h) };
+}
+
 export type StudentCardSettings = {
+  /** Printed size; default the 3 × 4 in badge-holder size. */
+  size?: CardSizeId;
+  /** Millimetres, for the custom size. */
+  customW?: number;
+  customH?: number;
   /** Card design; default "circuit". */
   template?: CardTemplate;
   /** Free text shown as "GENERATION" and used as the ID prefix, e.g. PNC2027. */
@@ -48,7 +96,10 @@ export function defaultLabel(): string {
 
 export function resolveSettings(s: StudentCardSettings): ResolvedCardSettings {
   return {
-    template: isCardTemplate(s.template) ? s.template : "circuit",
+    template: isCardTemplate(s.template) ? s.template : "original",
+    size: resolveSize(s).id,
+    customW: resolveSize({ ...s, size: "custom" }).w,
+    customH: resolveSize({ ...s, size: "custom" }).h,
     label: (s.label ?? "").trim() || defaultLabel(),
     backText: s.backText ?? DEFAULT_BACK_TEXT,
     issued: s.issued ?? "",

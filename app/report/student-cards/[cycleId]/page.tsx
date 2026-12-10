@@ -9,10 +9,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CARD_CSS, CardBack, CardFront, CardSheets, SHEET_CSS, type CardData } from "@/components/student-cards/StudentCard";
 import {
+  CARD_CSS,
+  CardBack,
+  CardFront,
+  CardSheets,
+  cardSizeVars,
+  cardsPerSheet,
+  duplexHint,
+  sheetCss,
+  type CardData,
+} from "@/components/student-cards/StudentCard";
+import {
+  CARD_SIZES,
   CARD_TEMPLATES,
   DEFAULT_BACK_TEXT,
+  CUSTOM_LIMITS,
+  resolveSize,
   LABEL_PATTERN,
   cardId,
   qrText,
@@ -53,8 +66,10 @@ export default function StudentCardsPage() {
   const photoInput = useRef<HTMLInputElement>(null);
   const photoTarget = useRef<string | null>(null);
   const sigInput = useRef<HTMLInputElement>(null);
+  const printTitle = useRef("");
 
   const resolved = useMemo(() => resolveSettings(settings), [settings]);
+  const size = useMemo(() => resolveSize(resolved), [resolved]);
 
   const loadNumbers = useCallback(
     async (label: string) => {
@@ -129,6 +144,7 @@ export default function StudentCardsPage() {
   const shownCards = q ? cards.filter((c) => c.name.toLowerCase().includes(q) || c.cardId.toLowerCase().includes(q)) : cards;
   const sampleCard: CardData = cards.find((c) => c.photoUrl) ??
     cards[0] ?? { id: "sample", cardId: cardId(label, 1), name: "Sophea Chan", photoUrl: null, qr: null };
+  const perSheet = cardsPerSheet(size);
   const missingPhotos = (students ?? []).filter((s) => !s.photo_path);
   const signatureUrl = resolved.signatureImage ? reportPhotoUrl(resolved.signatureImage) : null;
   const printed = only ? cards.filter((c) => c.id === only) : cards;
@@ -171,6 +187,9 @@ export default function StudentCardsPage() {
   // Print once every picture on the sheets has loaded.
   async function print(studentId: string | null, pdf = false) {
     if (dirty && !(await save())) return;
+    const one = studentId ? cards.find((c) => c.id === studentId) : null;
+    // One card: the PDF is named after the student; all cards: after the label.
+    printTitle.current = (one ? one.name : `Student cards ${label}`).replace(/[\\/:*?"<>|]+/g, "").trim() || "Student cards";
     setOnly(studentId);
     setPrinting(true);
     if (pdf) toast.info('In the print window choose "Save as PDF" as the printer.');
@@ -192,7 +211,11 @@ export default function StudentCardsPage() {
       .then(() => new Promise((r) => setTimeout(r, 250)))
       .then(() => {
         if (cancelled) return;
+        // The browser names the PDF after the page title.
+        const prevTitle = document.title;
+        document.title = printTitle.current;
         window.print();
+        document.title = prevTitle;
         setPrinting(false);
         setOnly(null);
       });
@@ -243,8 +266,8 @@ export default function StudentCardsPage() {
   const busy = printing || saving;
 
   return (
-    <div className="min-h-screen bg-slate-100 print:bg-white">
-      <style>{CARD_CSS + SHEET_CSS}</style>
+    <div className="min-h-screen bg-slate-100 print:bg-white" style={cardSizeVars(size)}>
+      <style>{CARD_CSS + sheetCss(size)}</style>
       <input
         ref={photoInput}
         type="file"
@@ -399,6 +422,49 @@ export default function StudentCardsPage() {
         {/* Cards */}
         <main className="min-w-0 flex-1 space-y-4">
           <section className="rounded-lg border bg-white p-4">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <h2 className="mr-2 text-sm font-semibold">Card size</h2>
+              {CARD_SIZES.map((z) => (
+                <Button
+                  key={z.id}
+                  size="sm"
+                  variant={resolved.size === z.id ? "default" : "outline"}
+                  onClick={() => patch({ size: z.id })}
+                  title={`${z.w} × ${z.h} mm · ${z.cols * z.rows} per A4 sheet`}
+                >
+                  {z.name}
+                </Button>
+              ))}
+              <span className="text-xs text-muted-foreground">
+                {size.w} × {size.h} mm · {perSheet} per A4 sheet
+              </span>
+              {size.id === "custom" && (
+                <span className="flex items-center gap-1.5 text-xs">
+                  <Input
+                    type="number"
+                    aria-label="Card width in millimetres"
+                    className="h-8 w-20"
+                    min={CUSTOM_LIMITS.min}
+                    max={CUSTOM_LIMITS.maxW}
+                    step={0.5}
+                    value={settings.customW ?? size.w}
+                    onChange={(e) => patch({ customW: Number(e.target.value) })}
+                  />
+                  ×
+                  <Input
+                    type="number"
+                    aria-label="Card height in millimetres"
+                    className="h-8 w-20"
+                    min={CUSTOM_LIMITS.min}
+                    max={CUSTOM_LIMITS.maxH}
+                    step={0.5}
+                    value={settings.customH ?? size.h}
+                    onChange={(e) => patch({ customH: Number(e.target.value) })}
+                  />
+                  mm (width × height)
+                </span>
+              )}
+            </div>
             <h2 className="text-sm font-semibold">Card design</h2>
             <p className="mb-3 text-xs text-muted-foreground">Pick a design; the back of the card follows it. Save to keep it for this cycle.</p>
             <div className="flex gap-3 overflow-x-auto pb-1">
@@ -462,10 +528,11 @@ export default function StudentCardsPage() {
                 )}
               </div>
               <p className="mb-3 text-xs text-muted-foreground">
-                {cards.length} card{cards.length === 1 ? "" : "s"} · {Math.ceil(cards.length / 8)} A4 sheet
-                {cards.length > 8 ? "s" : ""} (front + back). Print double-sided, landscape, &quot;flip on short edge&quot;, at 100% scale.
+                {cards.length} card{cards.length === 1 ? "" : "s"} · {perSheet} per A4 sheet ·{" "}
+                {Math.ceil(cards.length / perSheet)} sheet{cards.length > perSheet ? "s" : ""} (front + back). Print double-sided,{" "}
+                {duplexHint(size)}, at 100% scale (not &quot;Fit to page&quot;).
               </p>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(440px,1fr))] gap-4">
+              <div className={`grid gap-4 ${size.w < 60 ? "grid-cols-[repeat(auto-fill,minmax(440px,1fr))]" : "grid-cols-[repeat(auto-fill,minmax(620px,1fr))]"}`}>
                 {shownCards.length === 0 && (
                   <p className="text-sm text-muted-foreground">No student matches &quot;{search.trim()}&quot;.</p>
                 )}
