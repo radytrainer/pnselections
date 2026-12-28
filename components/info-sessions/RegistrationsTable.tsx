@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { downloadXlsxBook } from "@/components/exams/readSpreadsheet";
 import type { StudentExamCenter } from "@/services/studentService";
 import {
+  SCHOLARSHIP_SEPARATOR,
   addRegistrationsToCandidates,
   removeRegistrations,
   updateRegistration,
@@ -76,7 +77,7 @@ export function RegistrationsTable({
   }
 
   function exportXlsx() {
-    const header = ["Registered", "First name", "Last name", "Gender", "Date of birth", "Phone", "High school", "Grade", "Province", "Exam center", "NGO", "NGO name", "Exam no."];
+    const header = ["Registered", "First name", "Last name", "Gender", "Date of birth", "Phone", "High school", "Grade", "Province", "Exam center", "NGO", "NGO name", "Other scholarships", "How many", "Which ones", "Exam no."];
     const body = rows.map((r) => [
       new Date(r.created_at).toLocaleString(),
       r.first_name,
@@ -90,10 +91,13 @@ export function RegistrationsTable({
       r.exam_center_name ?? "",
       ngoLabel(r.from_ngo),
       r.ngo_name ?? "",
+      r.other_scholarships === null ? "" : r.other_scholarships ? "Yes" : "No",
+      r.other_scholarships === false ? 0 : (r.other_scholarship_count ?? ""),
+      r.other_scholarship_names ?? "",
       r.exam_number ?? "",
     ]);
     const file = `Registrations_${session.name.replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, "_").slice(0, 60)}.xlsx`;
-    downloadXlsxBook(file, [{ name: "Registrations", rows: [header, ...body], widths: [18, 16, 16, 10, 12, 14, 26, 7, 16, 18, 9, 22, 9], filterRow: 0, textColumns: [5, 12] }]).catch(() =>
+    downloadXlsxBook(file, [{ name: "Registrations", rows: [header, ...body], widths: [18, 16, 16, 10, 12, 14, 26, 7, 16, 18, 9, 22, 18, 10, 30, 9], filterRow: 0, textColumns: [5, 15] }]).catch(() =>
       toast.error("Couldn't create the Excel file"),
     );
   }
@@ -154,7 +158,7 @@ export function RegistrationsTable({
         </p>
       ) : (
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full min-w-[880px] text-sm">
+          <table className="w-full min-w-[1020px] text-sm">
             <thead className="bg-muted/50 text-left text-xs text-muted-foreground uppercase">
               <tr>
                 <th className="w-10 px-3 py-2">
@@ -169,6 +173,7 @@ export function RegistrationsTable({
                 <th className="px-3 py-2 font-medium">High school · province</th>
                 <th className="px-3 py-2 font-medium">Phone</th>
                 <th className="px-3 py-2 font-medium">NGO</th>
+                <th className="px-3 py-2 font-medium">Other scholarships</th>
                 <th className="px-3 py-2 font-medium">Exam center</th>
                 <th className="px-3 py-2 font-medium">Status</th>
               </tr>
@@ -219,6 +224,14 @@ export function RegistrationsTable({
                         {r.ngo_name}
                       </p>
                     )}
+                  </td>
+                  <td className="px-3 py-2">
+                    {r.other_scholarships === null ? <span className="text-muted-foreground">Not asked</span> : r.other_scholarships ? `Yes (${r.other_scholarship_count})` : "No"}
+                    {r.other_scholarship_names?.split(SCHOLARSHIP_SEPARATOR).map((name, i) => (
+                      <p key={i} className="mt-0.5 max-w-44 truncate text-xs text-muted-foreground" title={name}>
+                        {name}
+                      </p>
+                    ))}
                   </td>
                   <td className="px-3 py-2">
                     {r.candidate_id ? (

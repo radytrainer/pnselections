@@ -47,6 +47,11 @@ export type IsRegistration = {
   /** From an NGO? null = registered before the question was asked. */
   from_ngo: boolean | null;
   ngo_name: string | null;
+  /** Applied for other scholarships? null = registered before the question was asked. */
+  other_scholarships: boolean | null;
+  other_scholarship_count: number | null;
+  /** "Name A; Name B" */
+  other_scholarship_names: string | null;
   candidate_id: string | null;
   exam_number: string | null;
   /** Exam no. of an existing candidate with the same name + birth date (not yet added). */
@@ -195,6 +200,11 @@ export type PublicRegistration = {
   /** "yes" | "no" ("" until answered). */
   fromNgo: string;
   ngoName: string;
+  /** "yes" | "no" ("" until answered). */
+  otherScholarships: string;
+  otherScholarshipCount: string;
+  /** One per box; only the first `otherScholarshipCount` are sent. */
+  otherScholarshipNames: string[];
   website: string;
 };
 
@@ -205,11 +215,21 @@ export async function getPublicForm(token: string): Promise<PublicForm> {
   return r.json();
 }
 
+/** Separates the scholarship names in `other_scholarship_names`. */
+export const SCHOLARSHIP_SEPARATOR = "; ";
+
 export async function submitPublicRegistration(token: string, values: PublicRegistration): Promise<{ ok: boolean; reason?: string; duplicate?: boolean; telegram_url?: string | null }> {
   const r = await fetch(`/api/public/register/${encodeURIComponent(token)}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(values),
+    body: JSON.stringify({
+      ...values,
+      otherScholarshipNames: values.otherScholarshipNames
+        .slice(0, Number(values.otherScholarshipCount) || 0)
+        .map((n) => n.replace(/;/g, ",").trim())
+        .filter(Boolean)
+        .join(SCHOLARSHIP_SEPARATOR),
+    }),
   });
   if (r.status === 429) return { ok: false, reason: "too_many" };
   if (!r.ok && r.status !== 200) throw new Error("Couldn't send the form. Check your internet connection and try again.");

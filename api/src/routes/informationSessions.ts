@@ -411,6 +411,9 @@ publicRegistrationRouter.post("/register/:token", async (req, res) => {
     exam_center_id: pick("examCenterId", 36),
     from_ngo: pick("fromNgo", 3),
     ngo_name: pick("ngoName", 200),
+    other_scholarships: pick("otherScholarships", 3),
+    other_scholarship_count: pick("otherScholarshipCount", 3),
+    other_scholarship_names: pick("otherScholarshipNames", 2100),
   };
   const result = await withClaims(PUBLIC_CLAIMS, (db) =>
     db.value<{ ok: boolean; reason?: string; duplicate?: boolean; session_id?: string; telegram_url?: string | null }>("select public_register($1, $2::jsonb)", [t, JSON.stringify(data)]),

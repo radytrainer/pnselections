@@ -26,8 +26,20 @@ const EMPTY: PublicRegistration = {
   examCenterId: "",
   fromNgo: "",
   ngoName: "",
+  otherScholarships: "",
+  otherScholarshipCount: "",
+  otherScholarshipNames: [],
   website: "",
 };
+
+const MAX_OTHER_SCHOLARSHIPS = 20;
+
+/** The "How many?" answer as a number, or null when it isn't a whole number from 1 to 20. */
+function otherCount(value: string): number | null {
+  const v = value.trim();
+  const n = Number(v);
+  return /^\d{1,2}$/.test(v) && n >= 1 && n <= MAX_OTHER_SCHOLARSHIPS ? n : null;
+}
 
 const REASONS: Record<string, string> = {
   closed: "Registration for this session is closed. · ការចុះឈ្មោះត្រូវបានបិទ។",
@@ -43,6 +55,8 @@ const REASONS: Record<string, string> = {
   bad_phone: "Please enter a Smart, Cellcard or Metfone number, e.g. 012 345 678. · សូមបញ្ចូលលេខទូរស័ព្ទ Smart, Cellcard ឬ Metfone។",
   center_required: "Please choose your exam center. · សូមជ្រើសរើសមណ្ឌលប្រឡង។",
   ngo_required: "Please answer whether you are from an NGO. · សូមឆ្លើយថាតើអ្នកមកពីអង្គការ (NGO) ឬទេ។",
+  other_required: "Please answer whether you have applied for other scholarships. · សូមឆ្លើយថាតើអ្នកបានដាក់ពាក្យសុំអាហារូបករណ៍ផ្សេងទៀតឬទេ។",
+  other_count: "Please enter how many other scholarships, from 1 to 20. · សូមបញ្ចូលចំនួនអាហារូបករណ៍ផ្សេងទៀត ពី 1 ដល់ 20។",
   bad_choice: "Please choose again from the list. · សូមជ្រើសរើសម្តងទៀត។",
   too_many: "Too many registrations from this device. Please wait a few minutes. · សូមរង់ចាំបន្តិច។",
 };
@@ -121,6 +135,15 @@ export default function RegisterPage() {
     setError(null);
   };
 
+  const setOtherName = (index: number, name: string) => {
+    setValues((v) => {
+      const names = Array.from({ length: Math.max(v.otherScholarshipNames.length, index + 1) }, (_, i) => v.otherScholarshipNames[i] ?? "");
+      names[index] = name;
+      return { ...v, otherScholarshipNames: names };
+    });
+    setError(null);
+  };
+
   // Changing province narrows the exam centers; drop a center that's no longer
   // offered, and pick the province's center when it has just one.
   const setProvince = (e: { target: { value: string } }) => {
@@ -147,6 +170,8 @@ export default function RegisterPage() {
     if (!khmerMobile(values.phone)) return setError(REASONS.bad_phone);
     if (!values.highSchool.trim()) return setError(REASONS.school_required);
     if (!values.fromNgo) return setError(REASONS.ngo_required);
+    if (!values.otherScholarships) return setError(REASONS.other_required);
+    if (values.otherScholarships === "yes" && otherCount(values.otherScholarshipCount) === null) return setError(REASONS.other_count);
     if (form?.status === "open" && form.centers.length > 0 && !values.examCenterId) return setError(REASONS.center_required);
     setSending(true);
     try {
@@ -187,6 +212,7 @@ export default function RegisterPage() {
   // Only complain once enough digits are typed.
   const phoneBad = !phone && values.phone.replace(/\D/g, "").length >= 9;
   const centerChoice = centersForProvince(form.centers, values.provinceId);
+  const otherBoxes = otherCount(values.otherScholarshipCount) ?? 0;
   if (done) {
     return (
       <Shell>
@@ -381,6 +407,61 @@ export default function RegisterPage() {
               <Label htmlFor="r-ngo" km="ឈ្មោះអង្គការ" en="NGO name" />
               <Input id="r-ngo" value={values.ngoName} onChange={set("ngoName")} maxLength={200} className="h-10" placeholder="Name of the NGO" />
             </div>
+          )}
+          <fieldset className="space-y-1.5">
+            <legend className="mb-1.5 text-sm font-medium">
+              <span style={{ fontFamily: "var(--font-battambang)" }}>តើអ្នកបានដាក់ពាក្យសុំអាហារូបករណ៍ផ្សេងទៀតឬទេ?</span>{" "}
+              <span className="text-muted-foreground">· Have you applied for other scholarships?</span>
+              <span className="ml-0.5 text-rose-600">*</span>
+            </legend>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                ["yes", "បាទ/ចាស", "Yes"],
+                ["no", "ទេ", "No"],
+              ].map(([v, km, en]) => (
+                <label
+                  key={v}
+                  className={cn(
+                    "flex cursor-pointer flex-col items-center rounded-md border px-2 py-2 text-sm transition-colors",
+                    values.otherScholarships === v ? "border-primary bg-primary/5 font-medium" : "hover:bg-muted",
+                  )}
+                >
+                  <input type="radio" name="otherScholarships" value={v} checked={values.otherScholarships === v} onChange={set("otherScholarships")} className="sr-only" />
+                  <span style={{ fontFamily: "var(--font-battambang)" }}>{km}</span>
+                  <span className="text-xs text-muted-foreground">{en}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {values.otherScholarships === "yes" && (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="r-other-count" km="ចំនួនប៉ុន្មាន?" en="How many?" required />
+                <Input id="r-other-count" type="number" inputMode="numeric" min={1} max={MAX_OTHER_SCHOLARSHIPS} step={1} value={values.otherScholarshipCount} onChange={set("otherScholarshipCount")} className="h-10" />
+              </div>
+              {otherBoxes > 0 && (
+                <fieldset className="space-y-2">
+                  <legend className="mb-1.5 text-sm font-medium">
+                    <span style={{ fontFamily: "var(--font-battambang)" }}>អាហារូបករណ៍ណាខ្លះ?</span> <span className="text-muted-foreground">· Which ones?</span>
+                  </legend>
+                  {Array.from({ length: otherBoxes }, (_, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <span aria-hidden="true" className="w-6 shrink-0 text-right text-sm text-muted-foreground tabular-nums">
+                        {i + 1}.
+                      </span>
+                      <Input
+                        aria-label={`Scholarship ${i + 1} name`}
+                        value={values.otherScholarshipNames[i] ?? ""}
+                        onChange={(e) => setOtherName(i, e.target.value)}
+                        maxLength={100}
+                        className="h-10"
+                        placeholder="Name of the scholarship"
+                      />
+                    </div>
+                  ))}
+                </fieldset>
+              )}
+            </>
           )}
           {form.centers.length > 0 && (
             <div className="space-y-1.5">
